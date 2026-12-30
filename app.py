@@ -58,6 +58,12 @@ def init_db():
             brand TEXT NOT NULL DEFAULT '',
             model TEXT NOT NULL DEFAULT '',
             model_year INTEGER,
+            trim TEXT NOT NULL DEFAULT '',
+            transmission TEXT NOT NULL DEFAULT '',
+            color TEXT NOT NULL DEFAULT '',
+            fuel_type TEXT NOT NULL DEFAULT '',
+            buyer_info TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
             purchase_price NUMERIC(14,2) NOT NULL DEFAULT 0,
             sale_price NUMERIC(14,2) NOT NULL DEFAULT 0,
             listing_price NUMERIC(14,2) NOT NULL DEFAULT 0,
@@ -87,6 +93,16 @@ def init_db():
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         """)
+        # Add new vehicle fields safely to existing databases; existing rows are preserved.
+        for column, definition in [
+            ("trim", "TEXT NOT NULL DEFAULT ''"),
+            ("transmission", "TEXT NOT NULL DEFAULT ''"),
+            ("color", "TEXT NOT NULL DEFAULT ''"),
+            ("fuel_type", "TEXT NOT NULL DEFAULT ''"),
+            ("buyer_info", "TEXT NOT NULL DEFAULT ''"),
+            ("notes", "TEXT NOT NULL DEFAULT ''"),
+        ]:
+            conn.execute(f"ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS {column} {definition}")
         users = [
             ("IHSAN", "İhsan Köklü", "manager", BOOTSTRAP_ADMIN_PASSWORD),
             ("AKAY", "İslam Akay Erdem", "partner", BOOTSTRAP_AKAY_PASSWORD),
@@ -107,6 +123,20 @@ def startup():
 class LoginBody(BaseModel):
     username: str = Field(min_length=2, max_length=40)
     password: str = Field(min_length=1, max_length=200)
+
+class VehicleCreateBody(BaseModel):
+    plate: str = Field(min_length=3, max_length=20)
+    brand: str = Field(min_length=1, max_length=80)
+    model: str = Field(min_length=1, max_length=100)
+    trim: str = Field(default="", max_length=100)
+    model_year: Optional[int] = Field(default=None, ge=1950, le=2100)
+    transmission: str = Field(default="", max_length=40)
+    color: str = Field(default="", max_length=50)
+    fuel_type: str = Field(default="", max_length=40)
+    purchase_price: float = Field(ge=0, le=999999999)
+    listing_price: float = Field(default=0, ge=0, le=999999999)
+    purchase_date: str
+    notes: str = Field(default="", max_length=3000)
 
 class ListingPriceBody(BaseModel):
     listing_price: float = Field(ge=0, le=999999999)
@@ -181,8 +211,30 @@ def dashboard(user=Depends(current_user)):
 @app.get("/api/vehicles")
 def list_vehicles(user=Depends(current_user)):
     with db() as conn:
-        return conn.execute("""SELECT id,plate,brand,model,model_year,purchase_price,sale_price,
-            listing_price,purchase_date,sale_date,status FROM vehicles ORDER BY id DESC""").fetchall()
+        return conn.execute("""SELECT id,plate,brand,model,trim,model_year,transmission,color,fuel_type,
+            purchase_price,sale_price,listing_price,purchase_date,sale_date,status,buyer_info,notes
+            FROM vehicles ORDER BY id DESC""").fetchall()
+
+@app.post("/api/vehicles")
+def create_vehicle(body: VehicleCreateBody, user=Depends(manager_only)):
+    plate = body.plate.strip().upper().replace(" ", "")
+    if not plate:
+        raise HTTPException(400, "Plaka zorunludur.")
+    with db() as conn:
+        try:
+            row = conn.execute("""INSERT INTO vehicles
+                (plate,brand,model,trim,model_year,transmission,color,fuel_type,purchase_price,
+                 listing_price,purchase_date,notes)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                (plate, body.brand.strip(), body.model.strip(), body.trim.strip(), body.model_year,
+                 body.transmission, body.color.strip(), body.fuel_type, body.purchase_price,
+                 body.listing_price, body.purchase_date, body.notes.strip())).fetchone()
+        except psycopg.errors.UniqueViolation:
+            raise HTTPException(409, "Bu plaka ile kayıtlı bir araç zaten var.")
+        conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
+            (user["username"], "Araç ekledi", psycopg.types.json.Jsonb(
+                {"vehicle_id": row["id"], "plate": plate})))
+    return {"ok": True, "id": row["id"], "plate": plate}
 
 @app.patch("/api/vehicles/{vehicle_id}/listing-price")
 def update_listing_price(vehicle_id: int, body: ListingPriceBody, user=Depends(current_user)):
