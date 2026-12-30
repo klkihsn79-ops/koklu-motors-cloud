@@ -215,6 +215,20 @@ def list_vehicles(user=Depends(current_user)):
             purchase_price,sale_price,listing_price,purchase_date,sale_date,status,buyer_info,notes
             FROM vehicles ORDER BY id DESC""").fetchall()
 
+@app.get("/api/vehicles/{vehicle_id}")
+def get_vehicle_detail(vehicle_id: int, user=Depends(current_user)):
+    with db() as conn:
+        vehicle = conn.execute("""SELECT id,plate,brand,model,trim,model_year,transmission,color,fuel_type,
+            purchase_price,sale_price,listing_price,purchase_date,sale_date,status,buyer_info,notes
+            FROM vehicles WHERE id=%s""", (vehicle_id,)).fetchone()
+        if not vehicle:
+            raise HTTPException(404, "Araç bulunamadı.")
+        expenses = conn.execute("""SELECT id,expense_type,amount,payer,payment_method,expense_date,description,created_by
+            FROM expenses WHERE vehicle_id=%s ORDER BY expense_date DESC,id DESC""", (vehicle_id,)).fetchall()
+    total_expenses = sum(float(x["amount"]) for x in expenses)
+    return {"vehicle": vehicle, "expenses": expenses, "expense_total": total_expenses,
+            "stock_cost_total": float(vehicle["purchase_price"]) + total_expenses}
+
 @app.post("/api/vehicles")
 def create_vehicle(body: VehicleCreateBody, user=Depends(manager_only)):
     plate = body.plate.strip().upper().replace(" ", "")
