@@ -1,0 +1,225 @@
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+import psycopg
+from psycopg.rows import dict_row
+from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from jose import jwt, JWTError
+from passlib.context import CryptContext
+from pydantic import BaseModel, Field
+
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+APP_SECRET = os.getenv("APP_SECRET", "")
+BOOTSTRAP_ADMIN_PASSWORD = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "")
+BOOTSTRAP_AKAY_PASSWORD = os.getenv("BOOTSTRAP_AKAY_PASSWORD", "")
+BOOTSTRAP_ERKAN_PASSWORD = os.getenv("BOOTSTRAP_ERKAN_PASSWORD", "")
+JWT_ALGORITHM = "HS256"
+TOKEN_HOURS = 12
+
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL ortam değişkeni tanımlı değil.")
+if not APP_SECRET or len(APP_SECRET) < 32:
+    raise RuntimeError("APP_SECRET en az 32 karakter olmalı.")
+
+app = FastAPI(title="Köklü Motors Cloud", version="0.1.0")
+app.mount("/static", StaticFiles(directory="static"), name="static")
+pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
+bearer = HTTPBearer(auto_error=False)
+
+def db():
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+
+def init_db():
+    with db() as conn:
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id BIGSERIAL PRIMARY KEY,
+            username TEXT UNIQUE NOT NULL,
+            display_name TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('manager','partner')),
+            password_hash TEXT NOT NULL,
+            active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS audit_log (
+            id BIGSERIAL PRIMARY KEY,
+            username TEXT NOT NULL,
+            action TEXT NOT NULL,
+            detail JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS vehicles (
+            id BIGSERIAL PRIMARY KEY,
+            plate TEXT UNIQUE NOT NULL,
+            brand TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT '',
+            model_year INTEGER,
+            purchase_price NUMERIC(14,2) NOT NULL DEFAULT 0,
+            sale_price NUMERIC(14,2) NOT NULL DEFAULT 0,
+            listing_price NUMERIC(14,2) NOT NULL DEFAULT 0,
+            purchase_date DATE,
+            sale_date DATE,
+            status TEXT NOT NULL DEFAULT 'Stokta',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS expenses (
+            id BIGSERIAL PRIMARY KEY,
+            vehicle_id BIGINT REFERENCES vehicles(id),
+            expense_type TEXT NOT NULL,
+            amount NUMERIC(14,2) NOT NULL,
+            payer TEXT NOT NULL DEFAULT 'ŞİRKET',
+            payment_method TEXT NOT NULL DEFAULT 'NAKİT',
+            expense_date DATE NOT NULL DEFAULT CURRENT_DATE,
+            description TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS partner_transactions (
+            id BIGSERIAL PRIMARY KEY,
+            partner_username TEXT NOT NULL,
+            amount NUMERIC(14,2) NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            transaction_date DATE NOT NULL DEFAULT CURRENT_DATE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        """)
+        users = [
+            ("IHSAN", "İhsan Köklü", "manager", BOOTSTRAP_ADMIN_PASSWORD),
+            ("AKAY", "İslam Akay Erdem", "partner", BOOTSTRAP_AKAY_PASSWORD),
+            ("ERKAN", "Erkan Palabıyık", "partner", BOOTSTRAP_ERKAN_PASSWORD),
+        ]
+        for username, display_name, role, password in users:
+            if password:
+                conn.execute("""
+                    INSERT INTO users(username,display_name,role,password_hash)
+                    VALUES (%s,%s,%s,%s)
+                    ON CONFLICT(username) DO NOTHING
+                """, (username, display_name, role, pwd.hash(password)))
+
+@app.on_event("startup")
+def startup():
+    init_db()
+
+class LoginBody(BaseModel):
+    username: str = Field(min_length=2, max_length=40)
+    password: str = Field(min_length=1, max_length=200)
+
+class ListingPriceBody(BaseModel):
+    listing_price: float = Field(ge=0, le=999999999)
+
+class ExpenseBody(BaseModel):
+    vehicle_id: Optional[int] = None
+    expense_type: str = Field(min_length=2, max_length=100)
+    amount: float = Field(gt=0, le=999999999)
+    payer: str = "ŞİRKET"
+    payment_method: str = "NAKİT"
+    expense_date: str
+    description: str = ""
+
+def current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+    if not credentials:
+        raise HTTPException(401, "Oturum açmanız gerekiyor.")
+    try:
+        payload = jwt.decode(credentials.credentials, APP_SECRET, algorithms=[JWT_ALGORITHM])
+        username = payload.get("sub")
+    except JWTError:
+        raise HTTPException(401, "Oturum süresi dolmuş. Tekrar giriş yapın.")
+    with db() as conn:
+        user = conn.execute("SELECT username,display_name,role,active FROM users WHERE username=%s", (username,)).fetchone()
+    if not user or not user["active"]:
+        raise HTTPException(401, "Kullanıcı hesabı etkin değil.")
+    return user
+
+def manager_only(user=Depends(current_user)):
+    if user["role"] != "manager":
+        raise HTTPException(403, "Bu işlem yalnızca yönetici tarafından yapılabilir.")
+    return user
+
+@app.get("/", response_class=HTMLResponse)
+def home():
+    with open("static/index.html", encoding="utf-8") as f:
+        return f.read()
+
+@app.get("/api/health")
+def health():
+    with db() as conn:
+        conn.execute("SELECT 1")
+    return {"ok": True, "app": "Köklü Motors Cloud"}
+
+@app.post("/api/login")
+def login(body: LoginBody):
+    username = body.username.strip().upper()
+    with db() as conn:
+        user = conn.execute("SELECT * FROM users WHERE username=%s", (username,)).fetchone()
+    if not user or not user["active"] or not pwd.verify(body.password, user["password_hash"]):
+        raise HTTPException(401, "Kullanıcı adı veya şifre hatalı.")
+    token = jwt.encode(
+        {"sub": username, "exp": datetime.now(timezone.utc) + timedelta(hours=TOKEN_HOURS)},
+        APP_SECRET, algorithm=JWT_ALGORITHM
+    )
+    with db() as conn:
+        conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
+                     (username, "Giriş yaptı", psycopg.types.json.Jsonb({})))
+    return {"token": token, "user": {"username": username, "display_name": user["display_name"], "role": user["role"]}}
+
+@app.get("/api/me")
+def me(user=Depends(current_user)):
+    return user
+
+@app.get("/api/dashboard")
+def dashboard(user=Depends(current_user)):
+    with db() as conn:
+        vehicles = conn.execute("SELECT COUNT(*) AS count, COALESCE(SUM(purchase_price),0) AS purchase_total FROM vehicles WHERE status='Stokta'").fetchone()
+        expenses = conn.execute("SELECT COALESCE(SUM(amount),0) AS total FROM expenses").fetchone()
+        recent = conn.execute("SELECT id,plate,brand,model,model_year, purchase_price,sale_price,listing_price,status FROM vehicles ORDER BY id DESC LIMIT 30").fetchall()
+    return {"stock_count": vehicles["count"], "stock_purchase_total": float(vehicles["purchase_total"]), "expense_total": float(expenses["total"]), "vehicles": recent, "role": user["role"]}
+
+@app.get("/api/vehicles")
+def list_vehicles(user=Depends(current_user)):
+    with db() as conn:
+        return conn.execute("""SELECT id,plate,brand,model,model_year,purchase_price,sale_price,
+            listing_price,purchase_date,sale_date,status FROM vehicles ORDER BY id DESC""").fetchall()
+
+@app.patch("/api/vehicles/{vehicle_id}/listing-price")
+def update_listing_price(vehicle_id: int, body: ListingPriceBody, user=Depends(current_user)):
+    with db() as conn:
+        row = conn.execute("SELECT listing_price FROM vehicles WHERE id=%s", (vehicle_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Araç bulunamadı.")
+        old = float(row["listing_price"])
+        conn.execute("UPDATE vehicles SET listing_price=%s WHERE id=%s", (body.listing_price, vehicle_id))
+        conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
+            (user["username"], "İlan fiyatı değişti",
+             psycopg.types.json.Jsonb({"vehicle_id": vehicle_id, "old": old, "new": body.listing_price})))
+    return {"ok": True, "old": old, "new": body.listing_price}
+
+@app.get("/api/expenses")
+def list_expenses(user=Depends(current_user)):
+    with db() as conn:
+        return conn.execute("""SELECT e.id,e.expense_type,e.amount,e.payer,e.payment_method,e.expense_date,
+            e.description,e.created_by,v.plate FROM expenses e LEFT JOIN vehicles v ON v.id=e.vehicle_id
+            ORDER BY e.id DESC LIMIT 500""").fetchall()
+
+@app.post("/api/expenses")
+def add_expense(body: ExpenseBody, user=Depends(current_user)):
+    with db() as conn:
+        if body.vehicle_id:
+            found = conn.execute("SELECT id FROM vehicles WHERE id=%s", (body.vehicle_id,)).fetchone()
+            if not found:
+                raise HTTPException(404, "Araç bulunamadı.")
+        row = conn.execute("""INSERT INTO expenses(vehicle_id,expense_type,amount,payer,payment_method,
+            expense_date,description,created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (body.vehicle_id, body.expense_type, body.amount, body.payer, body.payment_method,
+             body.expense_date, body.description, user["username"])).fetchone()
+        conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
+            (user["username"], "Masraf ekledi", psycopg.types.json.Jsonb({"expense_id": row["id"], "amount": body.amount})))
+    return {"ok": True, "id": row["id"]}
+
+@app.get("/api/audit")
+def audit(user=Depends(manager_only)):
+    with db() as conn:
+        return conn.execute("SELECT username,action,detail,created_at FROM audit_log ORDER BY id DESC LIMIT 200").fetchall()

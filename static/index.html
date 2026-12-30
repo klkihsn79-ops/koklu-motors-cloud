@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Köklü Motors | Bulut Yönetim</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><div class="shell">
+<header><div class="brand"><div class="mark">K</div><div><b>KÖKLÜ MOTORS</b><small>BULUT YÖNETİM SİSTEMİ</small></div></div><span id="who"></span></header>
+<main>
+<section id="login" class="login card"><div class="eyebrow">GÜVENLİ YÖNETİM PANELİ</div><h1>Hoş geldiniz</h1><p>Hesabınızla giriş yapın.</p>
+<label>Kullanıcı adı</label><input id="username" autocomplete="username" placeholder="IHSAN / AKAY / ERKAN">
+<label>Şifre</label><input id="password" type="password" autocomplete="current-password" placeholder="Şifreniz">
+<button onclick="login()">Sisteme giriş yap</button><div id="error" class="error"></div></section>
+<section id="panel" hidden><div class="welcome"><div><div class="eyebrow">KÖKLÜ MOTORS</div><h1>Genel Bakış</h1><p>Merkezî bulut yönetim paneli</p></div><button class="outline" onclick="logout()">Çıkış</button></div>
+<div class="stats"><article><small>Stoktaki araç</small><strong id="stock">0</strong></article><article><small>Stok alış toplamı</small><strong id="purchase">0 TL</strong></article><article><small>Toplam masraf</small><strong id="expenses">0 TL</strong></article></div>
+<nav><button class="active" onclick="showTab('vehicles',this)">Araçlar</button><button onclick="showTab('expensesTab',this)">Masraflar</button><button id="auditBtn" onclick="showTab('auditTab',this)" hidden>İşlem geçmişi</button></nav>
+<section id="vehicles" class="card"><h2>Araçlar</h2><div class="tablewrap"><table><thead><tr><th>Plaka</th><th>Marka / Model</th><th>Alış</th><th>Satış</th><th>İlan fiyatı</th><th>Durum</th></tr></thead><tbody id="vehicleRows"></tbody></table></div><p class="hint">Araç ekleme ve satış işlemleri sonraki geliştirme adımında açılacaktır.</p></section>
+<section id="expensesTab" class="card" hidden><h2>Masraflar</h2><form id="expenseForm" onsubmit="addExpense(event)"><div class="formgrid"><div><label>Masraf türü</label><input id="etype" required placeholder="Örn. Noter"></div><div><label>Tutar (TL)</label><input id="amount" type="number" min="0.01" step="0.01" required></div><div><label>Ödeme yapan</label><select id="payer"><option>ŞİRKET</option><option>ERKAN</option><option>AKAY</option></select></div><div><label>Ödeme yöntemi</label><select id="method"><option>NAKİT</option><option>HESAPTAN</option><option>KREDİ KARTINDAN</option></select></div><div><label>Tarih</label><input id="edate" type="date" required></div><div><label>Açıklama</label><input id="edesc"></div></div><button>Ekle</button></form><div id="expenseRows"></div></section>
+<section id="auditTab" class="card" hidden><h2>İşlem geçmişi</h2><div id="auditRows"></div></section>
+</section></main><footer>Köklü Motors • Güvenli bulut yönetimi</footer></div>
+<script src="/static/app.js"></script></body></html>
