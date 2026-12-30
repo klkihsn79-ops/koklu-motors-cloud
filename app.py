@@ -93,6 +93,8 @@ def init_db():
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         """)
+        # Safe link from partner current-account entries to the expense that created them.
+        conn.execute("ALTER TABLE partner_transactions ADD COLUMN IF NOT EXISTS source_expense_id BIGINT UNIQUE REFERENCES expenses(id)")
         # Add new vehicle fields safely to existing databases; existing rows are preserved.
         for column, definition in [
             ("trim", "TEXT NOT NULL DEFAULT ''"),
@@ -272,18 +274,27 @@ def list_expenses(user=Depends(current_user)):
 
 @app.post("/api/expenses")
 def add_expense(body: ExpenseBody, user=Depends(current_user)):
+    payer = body.payer.strip().upper()
+    if payer not in {"ŞİRKET", "IHSAN", "ERKAN", "AKAY"}:
+        raise HTTPException(400, "Ödeme yapan bilgisi geçersiz.")
     with db() as conn:
-        if body.vehicle_id:
-            found = conn.execute("SELECT id FROM vehicles WHERE id=%s", (body.vehicle_id,)).fetchone()
-            if not found:
-                raise HTTPException(404, "Araç bulunamadı.")
+        if body.vehicle_id and not conn.execute("SELECT id FROM vehicles WHERE id=%s", (body.vehicle_id,)).fetchone():
+            raise HTTPException(404, "Araç bulunamadı.")
         row = conn.execute("""INSERT INTO expenses(vehicle_id,expense_type,amount,payer,payment_method,
             expense_date,description,created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-            (body.vehicle_id, body.expense_type, body.amount, body.payer, body.payment_method,
+            (body.vehicle_id, body.expense_type.strip(), body.amount, payer, body.payment_method,
              body.expense_date, body.description, user["username"])).fetchone()
+        partner = payer if payer in {"IHSAN", "ERKAN", "AKAY"} else None
+        if partner:
+            conn.execute("""INSERT INTO partner_transactions
+                (partner_username,amount,description,transaction_date,source_expense_id)
+                VALUES (%s,%s,%s,%s,%s)""",
+                (partner, body.amount, f"Araç masrafı: {body.expense_type} (Masraf #{row['id']})",
+                 body.expense_date, row["id"]))
         conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
-            (user["username"], "Masraf ekledi", psycopg.types.json.Jsonb({"expense_id": row["id"], "amount": body.amount})))
-    return {"ok": True, "id": row["id"]}
+            (user["username"], "Masraf ekledi", psycopg.types.json.Jsonb(
+                {"expense_id": row["id"], "vehicle_id": body.vehicle_id, "amount": body.amount, "payer": payer})))
+    return {"ok": True, "id": row["id"], "partner_credit_created": payer != "ŞİRKET"}
 
 @app.get("/api/audit")
 def audit(user=Depends(manager_only)):
