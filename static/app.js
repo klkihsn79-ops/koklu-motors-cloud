@@ -1,4 +1,4 @@
-let token=localStorage.getItem("km_token"), me=null;
+let token=localStorage.getItem("km_token"), me=null, currentVehicleId=null;
 const $=id=>document.getElementById(id), money=n=>new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY",maximumFractionDigits:0}).format(Number(n||0));
 async function api(path,opts={}){let h=opts.headers||{};if(token)h.Authorization="Bearer "+token;if(opts.body)h["Content-Type"]="application/json";let r=await fetch(path,{...opts,headers:h});let d=await r.json().catch(()=>({detail:"Sunucu yanıtı okunamadı"}));if(!r.ok)throw Error(d.detail||"İşlem başarısız");return d}
 async function login(){ $("error").textContent="";try{let d=await api("/api/login",{method:"POST",body:JSON.stringify({username:$("username").value,password:$("password").value})});token=d.token;me=d.user;localStorage.setItem("km_token",token);await load()}catch(e){$("error").textContent=e.message}}
@@ -63,7 +63,10 @@ initVehicleCatalog();
 
 async function openVehicle(id){
   try{
+    currentVehicleId=id;
     const d=await api(`/api/vehicles/${id}`), v=d.vehicle;
+    $("detailDate").value=new Date().toISOString().slice(0,10);
+    $("detailExpenseError").textContent="";
     $("vehicles").querySelector(".tablewrap").hidden=true;
     $("vehicleForm").hidden=true;
     $("vehicleDetail").hidden=false;
@@ -75,3 +78,11 @@ async function openVehicle(id){
   }catch(e){alert(e.message)}
 }
 function closeVehicleDetail(){ $("vehicleDetail").hidden=true; $("vehicles").querySelector(".tablewrap").hidden=false; }
+
+async function addVehicleExpense(e){
+ e.preventDefault(); $("detailExpenseError").textContent="";
+ if(!currentVehicleId){$("detailExpenseError").textContent="Araç seçilemedi. Detay ekranını yeniden açın.";return;}
+ try{await api("/api/expenses",{method:"POST",body:JSON.stringify({vehicle_id:currentVehicleId,expense_type:$("detailEtype").value,amount:Number($("detailAmount").value),payer:$("detailPayer").value,payment_method:$("detailMethod").value,expense_date:$("detailDate").value,description:$("detailDescription").value})});
+ $("vehicleExpenseForm").reset(); $("detailDate").value=new Date().toISOString().slice(0,10); await openVehicle(currentVehicleId); await loadExpenses(); const d=await api("/api/dashboard"); $("expenses").textContent=money(d.expense_total); alert("Araç masrafı kaydedildi.");
+ }catch(err){$("detailExpenseError").textContent=err.message;}
+}
