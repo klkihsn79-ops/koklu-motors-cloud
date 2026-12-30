@@ -13,3 +13,49 @@ async function loadExpenses(){let rows=await api("/api/expenses");$("expenseRows
 async function addExpense(e){e.preventDefault();try{await api("/api/expenses",{method:"POST",body:JSON.stringify({expense_type:$("etype").value,amount:Number($("amount").value),payer:$("payer").value,payment_method:$("method").value,expense_date:$("edate").value,description:$("edesc").value})});$("expenseForm").reset();await loadExpenses();alert("Masraf kaydedildi.")}catch(err){alert(err.message)}}
 async function loadAudit(){try{let rows=await api("/api/audit");$("auditRows").innerHTML=rows.map(x=>`<p>${esc(x.created_at)} • <b>${esc(x.username)}</b> • ${esc(x.action)} • ${esc(JSON.stringify(x.detail))}</p>`).join("")}catch(e){alert(e.message)}}
 if(token)load();$("edate").value=new Date().toISOString().slice(0,10);
+
+// Köklü Motors araç kataloğu: marka -> model önerileri, paketler düzenlenebilir.
+let vehicleCatalog = {};
+const commonTrimSuggestions = {
+  'BMW':['Joy','Joy Plus','Sport Line','Luxury Line','M Sport','M Performance','xLine','Advantage','Premium','First Edition'],
+  'Mercedes-Benz':['Style','Progressive','AMG','AMG Line','Avantgarde','Exclusive','Premium','AMG Premium'],
+  'Audi':['Base','Advanced','S line','Design','Sport','Business','Black Edition'],
+  'Volkswagen':['Trendline','Comfortline','Highline','R-Line','Life','Style','Elegance','GTI','GTX'],
+  'Renault':['Joy','Touch','Icon','Iconic','Touch Plus','Evolution','Techno','Esprit Alpine'],
+  'Fiat':['Easy','Urban','Lounge','Street','Cross','Limited','Mirror'],
+  'Toyota':['Vision','Dream','Flame','Passion','Passion X-Pack','Hybrid','Adventure'],
+  'Hyundai':['Jump','Style','Elite','Prime','N Line','Smart','Progressive'],
+  'Peugeot':['Active','Allure','GT','GT Line','Style','Premium'],
+  'Opel':['Edition','Elegance','GS Line','GS','Ultimate','Elegance'],
+  'Ford':['Trend','Titanium','ST-Line','Active','Style','Vignale','Wildtrak'],
+  'Honda':['Elegance','Executive','Executive+','Dream','Eco'],
+  'Skoda':['Elite','Premium','Prestige','Style','Sportline','L&K','Ambition'],
+  'Dacia':['Essential','Expression','Journey','Extreme','Prestige'],
+  'Kia':['Cool','Elegance','Prestige','GT-Line','Concept','Feel'],
+  'Nissan':['Visia','Tekna','N-Connecta','Platinum','Platinum Premium'],
+  'Volvo':['Core','Plus','Ultimate','Inscription','Momentum','R-Design'],
+  'Porsche':['Base','S','GTS','Turbo','Turbo S','4','4S','E-Hybrid'],
+  'Tesla':['Standard Range','Long Range','Performance']
+};
+function fillOptions(id, values){const el=$(id); if(!el)return; el.innerHTML=values.map(v=>`<option value="${esc(v)}"></option>`).join('');}
+async function initVehicleCatalog(){
+  try {
+    const r=await fetch('/static/vehicle-catalog.json',{cache:'no-store'});
+    if(!r.ok) throw Error('Katalog dosyası yüklenemedi');
+    vehicleCatalog=await r.json();
+    fillOptions('brandOptions',Object.keys(vehicleCatalog).sort((a,b)=>a.localeCompare(b,'tr')));
+    fillOptions('yearOptions',Array.from({length:47},(_,i)=>String(2026-i)));
+    const brand=$('vbrand'), model=$('vmodel'), trim=$('vtrim');
+    const updateModels=()=>{
+      const key=Object.keys(vehicleCatalog).find(x=>x.toLocaleLowerCase('tr')===brand.value.trim().toLocaleLowerCase('tr'));
+      fillOptions('modelOptions',key?vehicleCatalog[key]:[]);
+      const trims=commonTrimSuggestions[key]||['Base','Comfort','Premium','Sport','Limited'];
+      fillOptions('trimOptions',trims);
+      if(key && model.value && !(vehicleCatalog[key]||[]).includes(model.value)) model.value='';
+    };
+    brand.addEventListener('input',updateModels);
+    brand.addEventListener('change',updateModels);
+    updateModels();
+  } catch(err){console.warn('Araç kataloğu yüklenemedi:',err);}
+}
+initVehicleCatalog();
