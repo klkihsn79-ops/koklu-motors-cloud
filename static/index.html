@@ -11,7 +11,22 @@
 <section id="panel" hidden><div class="welcome"><div><div class="eyebrow">KÖKLÜ MOTORS</div><h1>Genel Bakış</h1><p>Merkezî bulut yönetim paneli</p></div><button class="outline" onclick="logout()">Çıkış</button></div>
 <div class="stats"><article><small>Stoktaki araç</small><strong id="stock">0</strong></article><article><small>Stok alış toplamı</small><strong id="purchase">0 TL</strong></article><article><small>Toplam masraf</small><strong id="expenses">0 TL</strong></article></div>
 <nav><button class="active" onclick="showTab('vehicles',this)">Araçlar</button><button onclick="showTab('expensesTab',this)">Masraflar</button><button id="auditBtn" onclick="showTab('auditTab',this)" hidden>İşlem geçmişi</button></nav>
-<section id="vehicles" class="card"><h2>Araçlar</h2><div class="tablewrap"><table><thead><tr><th>Plaka</th><th>Marka / Model</th><th>Alış</th><th>Satış</th><th>İlan fiyatı</th><th>Durum</th></tr></thead><tbody id="vehicleRows"></tbody></table></div><p class="hint">Araç ekleme ve satış işlemleri sonraki geliştirme adımında açılacaktır.</p></section>
+<section id="vehicles" class="card"><div class="welcome"><h2>Araçlar</h2><button id="newVehicleBtn" type="button" onclick="toggleVehicleForm()">+ Yeni Araç Ekle</button></div>
+<form id="vehicleForm" hidden onsubmit="addVehicle(event)"><h3>Yeni Araç Kaydı</h3><div class="formgrid">
+<div><label>Plaka</label><input id="vplate" required maxlength="20" placeholder="34 ABC 123"></div>
+<div><label>Marka</label><input id="vbrand" required maxlength="80" placeholder="BMW"></div>
+<div><label>Model</label><input id="vmodel" required maxlength="100" placeholder="320i"></div>
+<div><label>Paket</label><input id="vtrim" maxlength="100"></div>
+<div><label>Model yılı</label><input id="vyear" type="number" min="1950" max="2100"></div>
+<div><label>Vites</label><select id="vtrans"><option value="">Seçiniz</option><option>Otomatik</option><option>Manuel</option><option>Yarı otomatik</option></select></div>
+<div><label>Renk</label><input id="vcolor"></div>
+<div><label>Yakıt tipi</label><select id="vfuel"><option value="">Seçiniz</option><option>Benzin</option><option>Dizel</option><option>Hibrit</option><option>Elektrik</option><option>LPG</option></select></div>
+<div><label>Alış fiyatı (TL)</label><input id="vpurchase" type="number" min="0" step="0.01" required></div>
+<div><label>İlan fiyatı (TL)</label><input id="vlisting" type="number" min="0" step="0.01" value="0"></div>
+<div><label>Alış tarihi</label><input id="vpdate" type="date" required></div>
+<div><label>Açıklama</label><input id="vnotes" maxlength="3000"></div>
+</div><button type="submit">Aracı Kaydet</button><button class="outline" type="button" onclick="toggleVehicleForm(false)">Vazgeç</button><p id="vehicleError" class="error"></p></form>
+<div class="tablewrap"><table><thead><tr><th>Plaka</th><th>Marka / Model</th><th>Alış</th><th>Satış</th><th>İlan fiyatı</th><th>Durum</th></tr></thead><tbody id="vehicleRows"></tbody></table></div></section>
 <section id="expensesTab" class="card" hidden><h2>Masraflar</h2><form id="expenseForm" onsubmit="addExpense(event)"><div class="formgrid"><div><label>Masraf türü</label><input id="etype" required placeholder="Örn. Noter"></div><div><label>Tutar (TL)</label><input id="amount" type="number" min="0.01" step="0.01" required></div><div><label>Ödeme yapan</label><select id="payer"><option>ŞİRKET</option><option>ERKAN</option><option>AKAY</option></select></div><div><label>Ödeme yöntemi</label><select id="method"><option>NAKİT</option><option>HESAPTAN</option><option>KREDİ KARTINDAN</option></select></div><div><label>Tarih</label><input id="edate" type="date" required></div><div><label>Açıklama</label><input id="edesc"></div></div><button>Ekle</button></form><div id="expenseRows"></div></section>
 <section id="auditTab" class="card" hidden><h2>İşlem geçmişi</h2><div id="auditRows"></div></section>
 </section></main><footer>Köklü Motors • Güvenli bulut yönetimi</footer></div>
