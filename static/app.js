@@ -1,10 +1,26 @@
-let token=localStorage.getItem("km_token"), me=null, currentVehicleId=null;
+let token=localStorage.getItem("km_token"), me=null, currentVehicleId=null, allVehicles=[];
 const $=id=>document.getElementById(id), money=n=>new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY",maximumFractionDigits:0}).format(Number(n||0));
 async function api(path,opts={}){let h=opts.headers||{};if(token)h.Authorization="Bearer "+token;if(opts.body)h["Content-Type"]="application/json";let r=await fetch(path,{...opts,headers:h});let d=await r.json().catch(()=>({detail:"Sunucu yanıtı okunamadı"}));if(!r.ok)throw Error(d.detail||"İşlem başarısız");return d}
 async function login(){ $("error").textContent="";try{let d=await api("/api/login",{method:"POST",body:JSON.stringify({username:$("username").value,password:$("password").value})});token=d.token;me=d.user;localStorage.setItem("km_token",token);await load()}catch(e){$("error").textContent=e.message}}
 function logout(){localStorage.removeItem("km_token");token=null;me=null;$("panel").hidden=true;$("login").hidden=false;$("who").textContent=""}
 async function load(){try{me=await api("/api/me");$("login").hidden=true;$("panel").hidden=false;$("who").textContent=me.display_name;let d=await api("/api/dashboard");$("stock").textContent=d.stock_count;$("purchase").textContent=money(d.stock_purchase_total);$("expenses").textContent=money(d.expense_total);$("vehicleRows").innerHTML=d.vehicles.map(v=>`<tr><td><button class="link-button" type="button" onclick="openVehicle(${v.id})">${esc(v.plate)}</button></td><td>${esc(v.brand)} ${esc(v.model)} ${v.model_year||""}</td><td>${money(v.purchase_price)}</td><td>${money(v.sale_price)}</td><td>${money(v.listing_price)}</td><td>${esc(v.status)}</td></tr>`).join("")||'<tr><td colspan="6">Henüz araç kaydı yok.</td></tr>';$("auditBtn").hidden=me.role!=="manager";$("accountingBtn").hidden=me.role!=="manager";$("newVehicleBtn").hidden=me.role!=="manager";$("vpdate").value=new Date().toISOString().slice(0,10);await loadVehicles();await loadExpenses()}catch(e){logout()}}
-async function loadVehicles(){let rows=await api("/api/vehicles");$("vehicleRows").innerHTML=rows.map(v=>`<tr><td><button class="link-button" type="button" onclick="openVehicle(${v.id})">${esc(v.plate)}</button></td><td>${esc(v.brand)} ${esc(v.model)} ${v.model_year||""}</td><td>${money(v.purchase_price)}</td><td>${money(v.sale_price)}</td><td>${money(v.listing_price)}</td><td>${esc(v.status)}</td></tr>`).join("")||'<tr><td colspan="6">Henüz araç kaydı yok.</td></tr>';let d=await api("/api/dashboard");$("stock").textContent=d.stock_count;$("purchase").textContent=money(d.stock_purchase_total)}
+async function loadVehicles(){
+  allVehicles=await api("/api/vehicles");
+  populateVehicleColorFilter(); renderVehicleRows();
+  let d=await api("/api/dashboard"); $("stock").textContent=d.stock_count; $("purchase").textContent=money(d.stock_purchase_total);
+}
+function populateVehicleColorFilter(){
+  const el=$("vehicleColorFilter"); if(!el)return; const selected=el.value;
+  const colors=[...new Set(allVehicles.map(v=>String(v.color||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"tr"));
+  el.innerHTML='<option value="">Tüm renkler</option>'+colors.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("");
+  el.value=colors.includes(selected)?selected:""; el.onchange=renderVehicleRows;
+}
+function renderVehicleRows(){
+  const filter=$("vehicleColorFilter")?.value||"";
+  const rows=allVehicles.filter(v=>!filter||String(v.color||"").trim().toLocaleLowerCase("tr")===filter.toLocaleLowerCase("tr"));
+  $("vehicleRows").innerHTML=rows.map(v=>`<tr><td><button class="link-button" type="button" onclick="openVehicle(${v.id})">${esc(v.plate)}</button></td><td>${esc(v.brand)} ${esc(v.model)} ${v.model_year||""}</td><td>${esc(v.color||"—")}</td><td>${money(v.purchase_price)}</td><td>${money(v.sale_price)}</td><td>${money(v.listing_price)}</td><td>${esc(v.status)}</td></tr>`).join("")||'<tr><td colspan="7">Bu renkte araç bulunamadı.</td></tr>';
+}
+function clearVehicleFilters(){const el=$("vehicleColorFilter");if(el)el.value="";renderVehicleRows();}
 function toggleVehicleForm(force){const f=$("vehicleForm");f.hidden=typeof force==="boolean"?!force:!f.hidden;$("vehicleError").textContent=""}
 async function addVehicle(e){e.preventDefault();$("vehicleError").textContent="";try{await api("/api/vehicles",{method:"POST",body:JSON.stringify({plate:$("vplate").value,brand:$("vbrand").value,model:$("vmodel").value,trim:$("vtrim").value,model_year:$("vyear").value?Number($("vyear").value):null,transmission:$("vtrans").value,color:$("vcolor").value,fuel_type:$("vfuel").value,purchase_price:Number($("vpurchase").value),listing_price:Number($("vlisting").value||0),purchase_date:$("vpdate").value,notes:$("vnotes").value})});$("vehicleForm").reset();$("vpdate").value=new Date().toISOString().slice(0,10);toggleVehicleForm(false);await loadVehicles();alert("Araç başarıyla kaydedildi.")}catch(err){$("vehicleError").textContent=err.message}}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
