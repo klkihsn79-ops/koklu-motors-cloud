@@ -38,26 +38,28 @@ const commonTrimSuggestions = {
   'Tesla':['Standard Range','Long Range','Performance']
 };
 function fillOptions(id, values){const el=$(id); if(!el)return; el.innerHTML=values.map(v=>`<option value="${esc(v)}"></option>`).join('');}
+function fillSelect(id, values, placeholder){const el=$(id);if(!el)return;el.innerHTML='<option value="">'+esc(placeholder)+'</option>'+values.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');}
 async function initVehicleCatalog(){
   try {
     const r=await fetch('/static/vehicle-catalog.json',{cache:'no-store'});
     if(!r.ok) throw Error('Katalog dosyası yüklenemedi');
     vehicleCatalog=await r.json();
-    fillOptions('brandOptions',Object.keys(vehicleCatalog).sort((a,b)=>a.localeCompare(b,'tr')));
+    const brand=$('vbrand'), model=$('vmodel');
+    fillSelect('vbrand',Object.keys(vehicleCatalog).sort((a,b)=>a.localeCompare(b,'tr')),'Marka seçiniz');
+    model.disabled=true;
+    brand.addEventListener('change',()=>{
+      const key=brand.value;
+      const models=key?(vehicleCatalog[key]||[]):[];
+      fillSelect('vmodel',models,key?'Model seçiniz':'Önce marka seçiniz');
+      model.disabled=!key;
+      $('vtrim').value='';
+      const trims=commonTrimSuggestions[key]||['Base','Comfort','Premium','Sport','Limited'];
+      fillOptions('trimOptions',trims);
+    });
     const currentYear=new Date().getFullYear();
     $('vyear').max=String(currentYear);
     fillOptions('yearOptions',Array.from({length:currentYear-1979},(_,i)=>String(currentYear-i)));
-    const brand=$('vbrand'), model=$('vmodel'), trim=$('vtrim');
-    const updateModels=()=>{
-      const key=Object.keys(vehicleCatalog).find(x=>x.toLocaleLowerCase('tr')===brand.value.trim().toLocaleLowerCase('tr'));
-      fillOptions('modelOptions',key?vehicleCatalog[key]:[]);
-      const trims=commonTrimSuggestions[key]||['Base','Comfort','Premium','Sport','Limited'];
-      fillOptions('trimOptions',trims);
-      if(key && model.value && !(vehicleCatalog[key]||[]).includes(model.value)) model.value='';
-    };
-    brand.addEventListener('input',updateModels);
-    brand.addEventListener('change',updateModels);
-    updateModels();
+    fillOptions('trimOptions',[]);
   } catch(err){console.warn('Araç kataloğu yüklenemedi:',err);}
 }
 initVehicleCatalog();
