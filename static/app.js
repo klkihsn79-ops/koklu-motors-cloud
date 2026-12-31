@@ -44,7 +44,8 @@ async function initVehicleCatalog(){
     if(!r.ok) throw Error('Katalog dosyası yüklenemedi');
     vehicleCatalog=await r.json();
     fillOptions('brandOptions',Object.keys(vehicleCatalog).sort((a,b)=>a.localeCompare(b,'tr')));
-    const currentYear=new Date().getFullYear();\n    $('vyear').max=String(currentYear);\n    fillOptions('yearOptions',Array.from({length:currentYear-1979},(_,i)=>String(currentYear-i)));
+    const currentYear=new Date().getFullYear();
+    $('vyear').max=String(currentYear);\n    fillOptions('yearOptions',Array.from({length:currentYear-1979},(_,i)=>String(currentYear-i)));
     const brand=$('vbrand'), model=$('vmodel'), trim=$('vtrim');
     const updateModels=()=>{
       const key=Object.keys(vehicleCatalog).find(x=>x.toLocaleLowerCase('tr')===brand.value.trim().toLocaleLowerCase('tr'));
