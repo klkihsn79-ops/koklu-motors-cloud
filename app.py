@@ -318,7 +318,7 @@ class CompanyTransactionBody(BaseModel):
     description: str = ""
 
 @app.get("/api/accounting/partners")
-def partner_ledgers(user=Depends(current_user)):
+def partner_ledgers(user=Depends(manager_only)):
     with db() as conn:
         rows = conn.execute("""
             SELECT u.username,u.display_name,
