@@ -4,7 +4,28 @@
 <body><div class="shell">
 <header><div class="brand"><div class="mark">K</div><div><b>KÖKLÜ MOTORS</b><small>BULUT YÖNETİM SİSTEMİ</small></div></div><span id="who"></span></header>
 <main>
-<section id="login" class="login-screen"><div class="login-brand"><div class="login-logo" aria-label="Köklü Motors"><span>Köklü</span><i></i><b>MOTORS</b></div><div class="login-brand-caption">GÜVENİLİR • GÜÇLÜ • PRESTİJLİ</div></div><div class="login-form-wrap"><form class="login-form" onsubmit="event.preventDefault();login()"><div class="eyebrow">KÖKLÜ MOTORS · BULUT YÖNETİM</div><h1>Hoş Geldiniz</h1><p>Devam etmek için hesabınıza giriş yapın.</p><label for="username">Kullanıcı adı</label><input id="username" autocomplete="username" placeholder="Kullanıcı adınız" required><label for="password">Şifre</label><input id="password" type="password" autocomplete="current-password" placeholder="Şifreniz" required><button type="submit">Sisteme Giriş Yap</button><div id="error" class="error" role="alert"></div><small class="login-secure">Yetkili kullanıcı erişimi</small></form></div></section>
+<section id="login" class="local-welcome">
+  <div class="local-welcome-bg" aria-hidden="true"></div>
+  <div class="local-welcome-content">
+    <h1 id="welcomeTitle">HOŞ GELDİNİZ</h1>
+    <div class="local-welcome-subtitle">GALERİ YÖNETİM SİSTEMİ</div>
+    <button type="button" class="local-enter" onclick="openLoginDialog()">SİSTEME GİRİŞ</button>
+  </div>
+  <div class="local-welcome-footer">Köklü Motors • Bulut Yönetim Sistemi</div>
+  <div id="loginDialog" class="login-dialog" hidden>
+    <form class="login-dialog-card" onsubmit="event.preventDefault();login()">
+      <button type="button" class="login-dialog-close" aria-label="Kapat" onclick="closeLoginDialog()">×</button>
+      <div class="eyebrow">KÖKLÜ MOTORS</div>
+      <h2>Kullanıcı Girişi</h2>
+      <label for="username">Kullanıcı adı</label>
+      <input id="username" autocomplete="username" placeholder="Kullanıcı adınız" required>
+      <label for="password">Şifre</label>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Şifreniz" required>
+      <button type="submit">GİRİŞ YAP</button>
+      <div id="error" class="error" role="alert"></div>
+    </form>
+  </div>
+</section>
 <section id="panel" hidden><div class="welcome"><div><div class="eyebrow">KÖKLÜ MOTORS</div><h1>Genel Bakış</h1><p>Merkezî bulut yönetim paneli</p></div><button class="outline" onclick="logout()">Çıkış</button></div>
 <div class="stats"><article><small>Stoktaki araç</small><strong id="stock">0</strong></article><article><small>Stok alış toplamı</small><strong id="purchase">0 TL</strong></article><article><small>Toplam masraf</small><strong id="expenses">0 TL</strong></article></div>
 <nav><button class="active" onclick="showTab('vehicles',this)">Araçlar</button><button onclick="showTab('expensesTab',this)">Masraflar</button><button onclick="showTab('insuranceTab',this)">Sigorta / Muayene</button><button id="loansBtn" onclick="showTab('loansTab',this)" hidden>Krediler</button><button id="cardsBtn" onclick="showTab('cardsTab',this)" hidden>Kredi Kartları</button><button id="accountingBtn" onclick="showTab('accountingTab',this)" hidden>Muhasebe</button><button id="auditBtn" onclick="showTab('auditTab',this)" hidden>İşlem geçmişi</button></nav>
