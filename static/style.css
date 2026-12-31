@@ -21,3 +21,6 @@
 .login-dialog-card button[type=submit]{width:100%;margin-top:22px}
 .login-dialog-close{position:absolute;right:10px;top:5px;background:transparent;color:#d8bd7b;font-size:25px;padding:3px 10px;margin:0}
 @media(max-width:650px){.local-welcome{height:calc(100vh - 150px);min-height:500px;max-height:none}.local-welcome-bg{background-size:contain}.local-welcome-content h1{font-size:27px}.local-welcome-subtitle{font-size:11px;letter-spacing:1.4px}.login-dialog-card{padding:26px 22px}}
+
+/* Security: hidden sections must never be revealed by component styles. */
+[hidden]{display:none !important}
