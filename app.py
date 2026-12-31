@@ -393,3 +393,129 @@ def add_company_transaction(body: CompanyTransactionBody, user=Depends(manager_o
             (user["username"], "Şirket kasa/banka hareketi ekledi", psycopg.types.json.Jsonb(
                 {"transaction_id":row["id"],"direction":body.direction,"account":body.account,"amount":body.amount})))
     return {"ok":True,"id":row["id"]}
+
+
+# Yerel v1.4.0 modülleri için bulut API uçları.
+from fastapi import Body
+
+def _audit(user, action, detail):
+    with db() as conn:
+        conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
+                     (user["username"], action, psycopg.types.json.Jsonb(detail or {})))
+
+@app.get("/api/vehicles/{vehicle_id}/profile")
+def cloud_vehicle_profile(vehicle_id: int, user=Depends(current_user)):
+    with db() as conn:
+        row=conn.execute("SELECT * FROM vehicle_profiles WHERE vehicle_id=%s",(vehicle_id,)).fetchone()
+    return row or {"vehicle_id":vehicle_id,"damage_status":"Satışa Hazır","tramer_status":"Hasar kaydı yok","tramer_amount":0,"mileage":0,"bodywork_json":{},"notes":""}
+
+@app.put("/api/vehicles/{vehicle_id}/profile")
+def save_cloud_vehicle_profile(vehicle_id:int, body:dict=Body(...), user=Depends(manager_only)):
+    with db() as conn:
+        if not conn.execute("SELECT id FROM vehicles WHERE id=%s",(vehicle_id,)).fetchone(): raise HTTPException(404,"Araç bulunamadı.")
+        conn.execute("""INSERT INTO vehicle_profiles(vehicle_id,damage_status,tramer_status,tramer_amount,mileage,inspection_date,insurance_date,bodywork_json,notes)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        ON CONFLICT(vehicle_id) DO UPDATE SET damage_status=EXCLUDED.damage_status,tramer_status=EXCLUDED.tramer_status,
+        tramer_amount=EXCLUDED.tramer_amount,mileage=EXCLUDED.mileage,inspection_date=EXCLUDED.inspection_date,
+        insurance_date=EXCLUDED.insurance_date,bodywork_json=EXCLUDED.bodywork_json,notes=EXCLUDED.notes""",
+        (vehicle_id,body.get("damage_status","Satışa Hazır"),body.get("tramer_status","Hasar kaydı yok"),body.get("tramer_amount",0),
+         body.get("mileage",0),body.get("inspection_date") or None,body.get("insurance_date") or None,
+         psycopg.types.json.Jsonb(body.get("bodywork_json") or {}),body.get("notes","")))
+    _audit(user,"Araç ekspertiz bilgisi güncelledi",{"vehicle_id":vehicle_id})
+    return {"ok":True}
+
+@app.get("/api/insurance")
+def list_cloud_insurance(user=Depends(current_user)):
+    with db() as conn:
+        return conn.execute("SELECT i.*,v.plate FROM vehicle_insurance i JOIN vehicles v ON v.id=i.vehicle_id ORDER BY i.end_date").fetchall()
+
+@app.post("/api/insurance")
+def create_cloud_insurance(body:dict=Body(...),user=Depends(manager_only)):
+    with db() as conn:
+        row=conn.execute("INSERT INTO vehicle_insurance(vehicle_id,start_date,end_date,amount,payer) VALUES (%s,%s,%s,%s,%s) RETURNING id",
+         (body["vehicle_id"],body["start_date"],body["end_date"],body.get("amount",0),body.get("payer","ŞİRKET"))).fetchone()
+    _audit(user,"Sigorta kaydı ekledi",{"id":row["id"]})
+    return {"ok":True,"id":row["id"]}
+
+@app.get("/api/inspections")
+def list_cloud_inspections(user=Depends(current_user)):
+    with db() as conn:
+        return conn.execute("SELECT i.*,v.plate FROM vehicle_inspections i JOIN vehicles v ON v.id=i.vehicle_id ORDER BY i.next_due_date").fetchall()
+
+@app.post("/api/inspections")
+def create_cloud_inspection(body:dict=Body(...),user=Depends(manager_only)):
+    with db() as conn:
+        row=conn.execute("INSERT INTO vehicle_inspections(vehicle_id,inspection_date,next_due_date,amount,payer,notes) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
+         (body["vehicle_id"],body["inspection_date"],body["next_due_date"],body.get("amount",0),body.get("payer","ŞİRKET"),body.get("notes",""))).fetchone()
+    _audit(user,"Muayene kaydı ekledi",{"id":row["id"]})
+    return {"ok":True,"id":row["id"]}
+
+@app.get("/api/loans")
+def list_cloud_loans(user=Depends(manager_only)):
+    with db() as conn:
+        return conn.execute("SELECT * FROM company_loans ORDER BY id DESC").fetchall()
+
+@app.post("/api/loans")
+def create_cloud_loan(body:dict=Body(...),user=Depends(manager_only)):
+    with db() as conn:
+        row=conn.execute("""INSERT INTO company_loans(borrower_type,borrower,lender,principal,interest_rate,term_months,payment_frequency,first_payment_date,fees,purpose)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+        (body["borrower_type"],body["borrower"],body["lender"],body["principal"],body.get("interest_rate",0),
+         body.get("term_months",0),body.get("payment_frequency","Aylık"),body.get("first_payment_date") or None,
+         body.get("fees",0),body.get("purpose",""))).fetchone()
+    _audit(user,"Kredi kaydı ekledi",{"id":row["id"]})
+    return {"ok":True,"id":row["id"]}
+
+@app.get("/api/cards")
+def list_cloud_cards(user=Depends(manager_only)):
+    with db() as conn:
+        return conn.execute("""SELECT c.*,
+        COALESCE((SELECT SUM(e.amount) FROM card_expenses e WHERE e.card_id=c.id),0) AS spent,
+        COALESCE((SELECT SUM(p.amount) FROM card_payments p WHERE p.card_id=c.id),0) AS paid
+        FROM credit_cards c ORDER BY c.id DESC""").fetchall()
+
+@app.post("/api/cards")
+def create_cloud_card(body:dict=Body(...),user=Depends(manager_only)):
+    with db() as conn:
+        row=conn.execute("""INSERT INTO credit_cards(card_type,owner,bank,card_name,credit_limit,statement_day,due_day,active)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,TRUE) RETURNING id""",
+        (body["card_type"],body["owner"],body["bank"],body["card_name"],body.get("credit_limit",0),
+         body.get("statement_day",1),body.get("due_day",10))).fetchone()
+    _audit(user,"Kredi kartı tanımladı",{"id":row["id"]})
+    return {"ok":True,"id":row["id"]}
+
+@app.get("/api/cards/{card_id}/activity")
+def card_activity(card_id:int,user=Depends(manager_only)):
+    with db() as conn:
+        expenses=conn.execute("SELECT * FROM card_expenses WHERE card_id=%s ORDER BY expense_date DESC",(card_id,)).fetchall()
+        payments=conn.execute("SELECT * FROM card_payments WHERE card_id=%s ORDER BY payment_date DESC",(card_id,)).fetchall()
+    return {"expenses":expenses,"payments":payments}
+
+@app.post("/api/cards/{card_id}/expenses")
+def add_cloud_card_expense(card_id:int,body:dict=Body(...),user=Depends(manager_only)):
+    with db() as conn:
+        card=conn.execute("SELECT * FROM credit_cards WHERE id=%s AND active=TRUE",(card_id,)).fetchone()
+        if not card: raise HTTPException(404,"Kart bulunamadı.")
+        scope=body["expense_scope"]
+        if card["card_type"]=="Şirket kartı" and scope!="Şirket harcaması": raise HTTPException(400,"Şirket kartı harcaması şirket gideri olmalı.")
+        row=conn.execute("INSERT INTO card_expenses(card_id,expense_type,expense_scope,amount,expense_date,description) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
+         (card_id,body["expense_type"],scope,body["amount"],body["expense_date"],body.get("description",""))).fetchone()
+        if scope=="Şirket harcaması" and card["card_type"]=="Ortak kişisel kartı":
+            partner={"İhsan Köklü":"IHSAN","Erkan Palabıyık":"ERKAN","İslam Akay Erdem":"AKAY"}.get(card["owner"],card["owner"].upper())
+            conn.execute("INSERT INTO partner_transactions(partner_username,partner,amount,direction,transaction_date,description,source_type,source_id) VALUES (%s,%s,%s,'Ortak masraf ödedi',%s,%s,'card_expense',%s)",
+             (partner,partner,body["amount"],body["expense_date"],"Ortak kişisel kartıyla şirket harcaması",row["id"]))
+    _audit(user,"Kart harcaması ekledi",{"id":row["id"]})
+    return {"ok":True,"id":row["id"]}
+
+@app.post("/api/cards/{card_id}/payments")
+def add_cloud_card_payment(card_id:int,body:dict=Body(...),user=Depends(manager_only)):
+    with db() as conn:
+        card=conn.execute("SELECT * FROM credit_cards WHERE id=%s AND active=TRUE",(card_id,)).fetchone()
+        if not card: raise HTTPException(404,"Kart bulunamadı.")
+        row=conn.execute("INSERT INTO card_payments(card_id,amount,payment_date,account,description) VALUES (%s,%s,%s,%s,%s) RETURNING id",
+         (card_id,body["amount"],body["payment_date"],body["account"],body.get("description",""))).fetchone()
+        if card["card_type"]=="Şirket kartı":
+            conn.execute("INSERT INTO company_transactions(direction,account,amount,txn_date,description,created_by,source_type,source_id) VALUES ('Çıkış',%s,%s,%s,%s,%s,'card_payment',%s)",
+             (body["account"],body["amount"],body["payment_date"],"Kredi kartı ödemesi: "+card["bank"]+" "+card["card_name"],user["username"],row["id"]))
+    _audit(user,"Kart ödemesi ekledi",{"id":row["id"]})
+    return {"ok":True,"id":row["id"]}
