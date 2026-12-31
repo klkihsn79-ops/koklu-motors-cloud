@@ -287,8 +287,8 @@ def add_expense(body: ExpenseBody, user=Depends(current_user)):
         partner = payer if payer in {"IHSAN", "ERKAN", "AKAY"} else None
         if partner:
             conn.execute("""INSERT INTO partner_transactions
-                (partner_username,amount,description,transaction_date,source_expense_id)
-                VALUES (%s,%s,%s,%s,%s)""",
+                (partner_username,amount,description,transaction_date,source_expense_id,direction)
+                VALUES (%s,%s,%s,%s,%s,'Ortak masraf ödedi')""",
                 (partner, body.amount, f"Araç masrafı: {body.expense_type} (Masraf #{row['id']})",
                  body.expense_date, row["id"]))
         conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
