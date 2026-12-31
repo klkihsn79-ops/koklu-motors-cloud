@@ -14,8 +14,8 @@
 <section id="vehicles" class="card"><div class="welcome"><h2>Araçlar</h2><button id="newVehicleBtn" type="button" onclick="toggleVehicleForm()">+ Yeni Araç Ekle</button></div>
 <form id="vehicleForm" hidden onsubmit="addVehicle(event)"><h3>Yeni Araç Kaydı</h3><div class="formgrid">
 <div><label>Plaka</label><input id="vplate" required maxlength="20" placeholder="34 ABC 123"></div>
-<div><label>Marka</label><input id="vbrand" required maxlength="80" list="brandOptions" placeholder="Marka ara veya yaz"><datalist id="brandOptions"></datalist></div>
-<div><label>Model</label><input id="vmodel" required maxlength="100" list="modelOptions" placeholder="Önce marka seç"><datalist id="modelOptions"></datalist></div>
+<div><label>Marka</label><select id="vbrand" required><option value="">Önce marka seçiniz</option></select></div>
+<div><label>Model</label><select id="vmodel" required disabled><option value="">Önce marka seçiniz</option></select></div>
 <div><label>Paket</label><input id="vtrim" maxlength="100" list="trimOptions" placeholder="Paket seç veya kendin yaz"><datalist id="trimOptions"></datalist></div>
 <div><label>Model yılı</label><input id="vyear" type="number" min="1980" max="2026" list="yearOptions"><datalist id="yearOptions"></datalist></div>
 <div><label>Vites</label><select id="vtrans"><option value="">Seçiniz</option><option>Otomatik</option><option>Manuel</option><option>Yarı otomatik</option></select></div>
