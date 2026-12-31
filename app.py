@@ -300,3 +300,96 @@ def add_expense(body: ExpenseBody, user=Depends(current_user)):
 def audit(user=Depends(manager_only)):
     with db() as conn:
         return conn.execute("SELECT username,action,detail,created_at FROM audit_log ORDER BY id DESC LIMIT 200").fetchall()
+
+
+class PartnerTransactionBody(BaseModel):
+    partner_username: str
+    direction: str
+    amount: float = Field(gt=0, le=999999999)
+    account: str = "Kasa"
+    txn_date: str
+    description: str = ""
+
+class CompanyTransactionBody(BaseModel):
+    direction: str
+    account: str
+    amount: float = Field(gt=0, le=999999999)
+    txn_date: str
+    description: str = ""
+
+@app.get("/api/accounting/partners")
+def partner_ledgers(user=Depends(current_user)):
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT u.username,u.display_name,
+              COALESCE(SUM(CASE
+                WHEN pt.direction IN ('Şirkete para yatırdı','Ortak masraf ödedi','Şirket ortağa borçlandı') THEN pt.amount
+                WHEN pt.direction IN ('Şirket ortağa ödeme yaptı','Ortak şirketten para çekti','Şirket ortağa ödeme yaptı') THEN -pt.amount
+                ELSE 0 END),0) AS balance,
+              COUNT(pt.id) AS transaction_count
+            FROM users u LEFT JOIN partner_transactions pt ON pt.partner_username=u.username
+            WHERE u.role='partner' OR u.username='IHSAN'
+            GROUP BY u.username,u.display_name ORDER BY u.username
+        """).fetchall()
+    return rows
+
+@app.get("/api/accounting/partners/{username}")
+def partner_ledger_detail(username: str, user=Depends(current_user)):
+    username = username.strip().upper()
+    if user["role"] != "manager" and user["username"] != username:
+        raise HTTPException(403, "Bu cari hesabı görüntüleme yetkiniz yok.")
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT id,partner_username,direction,amount,account,transaction_date,description,source_type,source_id
+            FROM partner_transactions WHERE partner_username=%s ORDER BY transaction_date DESC,id DESC
+        """, (username,)).fetchall()
+    return rows
+
+@app.post("/api/accounting/partners")
+def add_partner_transaction(body: PartnerTransactionBody, user=Depends(manager_only)):
+    partner = body.partner_username.strip().upper()
+    if partner not in {"IHSAN","ERKAN","AKAY"}:
+        raise HTTPException(400, "Ortak bilgisi geçersiz.")
+    if body.direction not in {"Şirkete para yatırdı","Şirket ortağa ödeme yaptı"}:
+        raise HTTPException(400, "Cari işlem yönü geçersiz.")
+    if body.account not in {"Kasa","Banka"}:
+        raise HTTPException(400, "Hesap türü geçersiz.")
+    with db() as conn:
+        row = conn.execute("""
+            INSERT INTO partner_transactions(partner_username,partner,amount,direction,account,transaction_date,description,source_type)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,'manual') RETURNING id
+        """, (partner,partner,body.amount,body.direction,body.account,body.txn_date,body.description)).fetchone()
+        conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
+            (user["username"], "Ortak cari hareketi ekledi", psycopg.types.json.Jsonb(
+                {"transaction_id":row["id"],"partner":partner,"direction":body.direction,"amount":body.amount})))
+    return {"ok":True,"id":row["id"]}
+
+@app.get("/api/accounting/company")
+def company_ledger(user=Depends(manager_only)):
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT id,direction,account,amount,txn_date,description,source_type,source_id
+            FROM company_transactions ORDER BY txn_date DESC,id DESC LIMIT 500
+        """).fetchall()
+        totals = conn.execute("""
+            SELECT account,
+              COALESCE(SUM(CASE WHEN direction IN ('Giriş','Gelir','Tahsilat') THEN amount ELSE -amount END),0) AS balance
+            FROM company_transactions GROUP BY account ORDER BY account
+        """).fetchall()
+    return {"transactions":rows,"balances":totals}
+
+@app.post("/api/accounting/company")
+def add_company_transaction(body: CompanyTransactionBody, user=Depends(manager_only)):
+    if body.direction not in {"Giriş","Çıkış"}:
+        raise HTTPException(400, "Hareket yönü geçersiz.")
+    if body.account not in {"Kasa","Banka"}:
+        raise HTTPException(400, "Hesap türü geçersiz.")
+    with db() as conn:
+        row = conn.execute("""
+            INSERT INTO company_transactions(direction,account,amount,txn_date,description,created_by,source_type)
+            VALUES (%s,%s,%s,%s,%s,%s,'manual') RETURNING id
+        """, (body.direction,body.account,body.amount,body.txn_date,body.description,user["username"])).fetchone()
+        conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
+            (user["username"], "Şirket kasa/banka hareketi ekledi", psycopg.types.json.Jsonb(
+                {"transaction_id":row["id"],"direction":body.direction,"account":body.account,"amount":body.amount})))
+    return {"ok":True,"id":row["id"]}
