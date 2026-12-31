@@ -6,7 +6,7 @@
 
 /* Exact local-program welcome-screen structure */
 .local-welcome{position:relative;min-height:calc(100vh - 180px);height:760px;max-height:calc(100vh - 150px);overflow:hidden;background:#17191d;display:grid;place-items:center;border-radius:0;border:0;box-shadow:none}
-.local-welcome-bg{position:absolute;inset:0;background-image:linear-gradient(#17191d22,#17191d22),url('/static/Koklu_Motors_Welcome_BG.png');background-size:cover;background-position:center;background-repeat:no-repeat}
+.local-welcome-bg{position:absolute;inset:0;background-image:linear-gradient(#17191d22,#17191d22),url('/static/Koklu_Motors_Welcome_BG.webp');background-size:cover;background-position:center;background-repeat:no-repeat}
 .local-welcome-content{position:relative;z-index:1;text-align:center;display:flex;flex-direction:column;align-items:center;transform:translateY(-2%)}
 .local-welcome-content h1{color:#d7b86b;font-family:'Segoe UI',Arial,sans-serif;font-size:clamp(27px,3vw,42px);font-weight:700;letter-spacing:1.5px;margin:0 0 12px;text-shadow:0 2px 12px #0009;animation:localWelcomePulse 1.68s ease-in-out infinite}
 .local-welcome-subtitle{color:#f1eee5;font-size:clamp(11px,1.15vw,15px);font-weight:700;letter-spacing:2px;margin-bottom:22px;text-shadow:0 2px 8px #000}
