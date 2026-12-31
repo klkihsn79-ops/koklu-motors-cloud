@@ -16,26 +16,76 @@ if(token)load();$("edate").value=new Date().toISOString().slice(0,10);
 
 // Köklü Motors araç kataloğu: marka -> model önerileri, paketler düzenlenebilir.
 let vehicleCatalog = {};
-const commonTrimSuggestions = {
-  'BMW':['Joy','Joy Plus','Sport Line','Luxury Line','M Sport','M Performance','xLine','Advantage','Premium','First Edition'],
-  'Mercedes-Benz':['Style','Progressive','AMG','AMG Line','Avantgarde','Exclusive','Premium','AMG Premium'],
-  'Audi':['Base','Advanced','S line','Design','Sport','Business','Black Edition'],
-  'Volkswagen':['Trendline','Comfortline','Highline','R-Line','Life','Style','Elegance','GTI','GTX'],
-  'Renault':['Joy','Touch','Icon','Iconic','Touch Plus','Evolution','Techno','Esprit Alpine'],
-  'Fiat':['Easy','Urban','Lounge','Street','Cross','Limited','Mirror'],
-  'Toyota':['Vision','Dream','Flame','Passion','Passion X-Pack','Hybrid','Adventure'],
-  'Hyundai':['Jump','Style','Elite','Prime','N Line','Smart','Progressive'],
-  'Peugeot':['Active','Allure','GT','GT Line','Style','Premium'],
-  'Opel':['Edition','Elegance','GS Line','GS','Ultimate','Elegance'],
-  'Ford':['Trend','Titanium','ST-Line','Active','Style','Vignale','Wildtrak'],
-  'Honda':['Elegance','Executive','Executive+','Dream','Eco'],
-  'Skoda':['Elite','Premium','Prestige','Style','Sportline','L&K','Ambition'],
-  'Dacia':['Essential','Expression','Journey','Extreme','Prestige'],
-  'Kia':['Cool','Elegance','Prestige','GT-Line','Concept','Feel'],
-  'Nissan':['Visia','Tekna','N-Connecta','Platinum','Platinum Premium'],
-  'Volvo':['Core','Plus','Ultimate','Inscription','Momentum','R-Design'],
-  'Porsche':['Base','S','GTS','Turbo','Turbo S','4','4S','E-Hybrid'],
-  'Tesla':['Standard Range','Long Range','Performance']
+// Paket önerileri yalnızca seçilen marka + modele göre gösterilir.
+// Listede bulunmayan paketler vtrim alanına serbestçe yazılabilir.
+const modelTrimSuggestions = {
+  'Volkswagen|Polo':['Trendline','Comfortline','Highline','Impression','Life','Style','R-Line','GTI'],
+  'Volkswagen|Golf':['Midline Plus','Comfortline','Highline','R-Line','Life','Style','GTI','GTD','GTE','R'],
+  'Volkswagen|Passat':['Trendline','Comfortline','Highline','Business','Elegance','R-Line'],
+  'Volkswagen|Scirocco':['Sportline','R-Line','GT','GTI'],
+  'Volkswagen|Jetta':['Trendline','Comfortline','Highline','Exclusive'],
+  'Volkswagen|Tiguan':['Trendline','Comfortline','Highline','Elegance','R-Line','Life'],
+  'Volkswagen|T-Roc':['Life','Style','R-Line','R'],
+  'Volkswagen|T-Cross':['Life','Style','R-Line'],
+  'Volkswagen|Touareg':['Atmosphere','Elegance','R-Line'],
+  'BMW|1 Serisi':['Joy','Joy Plus','Sport Line','M Sport'],
+  'BMW|2 Serisi':['Sport Line','Luxury Line','M Sport'],
+  'BMW|3 Serisi':['Joy','Joy Plus','Luxury Line','Sport Line','M Sport'],
+  'BMW|5 Serisi':['Comfort','Luxury Line','M Sport','M Sport Pro'],
+  'BMW|X1':[' sDrive18i','sDrive20i','xLine','M Sport'],
+  'BMW|X3':['sDrive','xDrive','xLine','M Sport'],
+  'Mercedes-Benz|A Serisi':['Style','Progressive','AMG','AMG Line'],
+  'Mercedes-Benz|C Serisi':['Style','Avantgarde','Exclusive','AMG','AMG Line'],
+  'Mercedes-Benz|E Serisi':['Avantgarde','Exclusive','AMG','AMG Line'],
+  'Mercedes-Benz|CLA':['Progressive','AMG','AMG Line'],
+  'Mercedes-Benz|GLA':['Style','Progressive','AMG','AMG Line'],
+  'Audi|A3':['Dynamic','Design','S line','Advanced'],
+  'Audi|A4':['Design','Advanced','S line','Sport'],
+  'Audi|A6':['Design','Advanced','S line','Sport'],
+  'Audi|Q3':['Advanced','S line','Black Edition'],
+  'Audi|Q5':['Advanced','S line','Sport'],
+  'Renault|Clio':['Joy','Touch','Icon','Iconic','Evolution','Techno','Esprit Alpine'],
+  'Renault|Megane':['Joy','Touch','Icon','Iconic','GT Line','Touch Plus'],
+  'Renault|Megane Sedan':['Joy','Touch','Icon','Iconic','Touch Plus'],
+  'Renault|Fluence':['Expression','Business','Privilege','Extreme'],
+  'Renault|Symbol':['Joy','Touch','Icon'],
+  'Fiat|Egea Sedan':['Easy','Urban','Lounge','Street','Mirror','Limited'],
+  'Fiat|Egea Cross':['Street','Urban','Lounge','Limited'],
+  'Fiat|500':['Pop','Lounge','Sport','Dolcevita'],
+  'Toyota|Corolla':['Life','Dream','Flame','Passion','Passion X-Pack'],
+  'Toyota|C-HR':['Flame','Passion','Passion X-Pack','Hybrid'],
+  'Toyota|Yaris':['Life','Dream','Flame','Passion'],
+  'Honda|Civic':['Elegance','Executive','Executive+','Eco'],
+  'Honda|Jazz':['Dream','Elegance','Executive'],
+  'Hyundai|i20':['Jump','Style','Elite','N Line'],
+  'Hyundai|i10':['Jump','Style','Elite'],
+  'Hyundai|Tucson':['Comfort','Prime','Elite','N Line'],
+  'Hyundai|Bayon':['Jump','Style','Elite'],
+  'Peugeot|208':['Active','Allure','GT','GT Line','Style'],
+  'Peugeot|308':['Active','Allure','GT','GT Line'],
+  'Peugeot|3008':['Active','Allure','GT','GT Line'],
+  'Peugeot|2008':['Active','Allure','GT','GT Line'],
+  'Opel|Corsa':['Edition','Elegance','GS Line','Ultimate'],
+  'Opel|Astra':['Edition','Elegance','GS Line','Ultimate'],
+  'Opel|Mokka':['Edition','GS Line','Ultimate'],
+  'Ford|Focus':['Trend X','Titanium','ST-Line','Active','Style'],
+  'Ford|Fiesta':['Trend','Titanium','ST-Line','Active'],
+  'Ford|Puma':['Style','Titanium','ST-Line'],
+  'Skoda|Octavia':['Elite','Premium','Prestige','Sportline','L&K'],
+  'Skoda|Superb':['Elite','Premium','Prestige','Sportline','L&K'],
+  'Skoda|Fabia':['Elite','Premium','Monte Carlo'],
+  'Dacia|Duster':['Essential','Expression','Journey','Extreme','Prestige'],
+  'Dacia|Sandero':['Essential','Expression','Stepway','Comfort'],
+  'Kia|Sportage':['Cool','Elegance','Prestige','GT-Line'],
+  'Kia|Rio':['Cool','Elegance','Prestige'],
+  'Nissan|Qashqai':['Visia','Tekna','N-Connecta','Platinum','Platinum Premium'],
+  'Nissan|Juke':['Visia','Tekna','N-Connecta','Platinum'],
+  'Volvo|XC40':['Core','Plus','Ultimate','Inscription','R-Design'],
+  'Volvo|XC60':['Core','Plus','Ultimate','Inscription','R-Design'],
+  'Porsche|Cayenne':['Base','S','GTS','Turbo','E-Hybrid'],
+  'Porsche|Macan':['Base','S','GTS','Turbo'],
+  'Tesla|Model 3':['Standard Range','Long Range','Performance'],
+  'Tesla|Model Y':['Standard Range','Long Range','Performance']
 };
 function fillOptions(id, values){const el=$(id); if(!el)return; el.innerHTML=values.map(v=>`<option value="${esc(v)}"></option>`).join('');}
 function fillSelect(id, values, placeholder){const el=$(id);if(!el)return;el.innerHTML='<option value="">'+esc(placeholder)+'</option>'+values.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');}
@@ -53,8 +103,12 @@ async function initVehicleCatalog(){
       fillSelect('vmodel',models,key?'Model seçiniz':'Önce marka seçiniz');
       model.disabled=!key;
       $('vtrim').value='';
-      const trims=commonTrimSuggestions[key]||['Base','Comfort','Premium','Sport','Limited'];
-      fillOptions('trimOptions',trims);
+      fillOptions('trimOptions',[]);
+    });
+    model.addEventListener('change',()=>{
+      $('vtrim').value='';
+      const modelKey=brand.value+'|'+model.value;
+      fillOptions('trimOptions',modelTrimSuggestions[modelKey]||[]);
     });
     const currentYear=new Date().getFullYear();
     $('vyear').max=String(currentYear);
