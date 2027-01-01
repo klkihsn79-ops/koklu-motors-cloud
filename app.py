@@ -447,8 +447,13 @@ def update_listing_price(vehicle_id: int, body: ListingPriceBody, user=Depends(c
 @app.get("/api/expenses")
 def list_expenses(user=Depends(current_user)):
     with db() as conn:
-        return conn.execute("""SELECT e.id,e.expense_type,e.amount,e.payer,e.payment_method,e.expense_date,
-            e.description,e.created_by,v.plate FROM expenses e LEFT JOIN vehicles v ON v.id=e.vehicle_id
+        if user["role"] == "manager":
+            return conn.execute("""SELECT e.id,e.expense_type,e.amount,e.payer,e.payment_method,e.expense_date,
+                e.description,e.created_by,v.plate FROM expenses e LEFT JOIN vehicles v ON v.id=e.vehicle_id
+                ORDER BY e.id DESC LIMIT 500""").fetchall()
+        # Partners can view operational labels and dates, not financial details.
+        return conn.execute("""SELECT e.id,e.expense_type,e.expense_date,e.description,v.plate
+            FROM expenses e LEFT JOIN vehicles v ON v.id=e.vehicle_id
             ORDER BY e.id DESC LIMIT 500""").fetchall()
 
 @app.post("/api/expenses")
@@ -928,14 +933,21 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                     ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET plate=EXCLUDED.plate,brand=EXCLUDED.brand,model=EXCLUDED.model,
                       trim=EXCLUDED.trim,model_year=EXCLUDED.model_year,transmission=EXCLUDED.transmission,
-                      color=EXCLUDED.color,fuel_type=EXCLUDED.fuel_type,purchase_price=EXCLUDED.purchase_price,
-                      sale_price=EXCLUDED.sale_price,listing_price=EXCLUDED.listing_price,purchase_date=EXCLUDED.purchase_date,
-                      sale_date=EXCLUDED.sale_date,status=EXCLUDED.status,buyer_info=EXCLUDED.buyer_info,notes=EXCLUDED.notes
+                      color=EXCLUDED.color,fuel_type=EXCLUDED.fuel_type,
+                      purchase_price=CASE WHEN %s='manager' THEN EXCLUDED.purchase_price ELSE vehicles.purchase_price END,
+                      sale_price=CASE WHEN %s='manager' THEN EXCLUDED.sale_price ELSE vehicles.sale_price END,
+                      listing_price=EXCLUDED.listing_price,purchase_date=EXCLUDED.purchase_date,
+                      sale_date=EXCLUDED.sale_date,status=EXCLUDED.status,
+                      buyer_info=CASE WHEN %s='manager' THEN EXCLUDED.buyer_info ELSE vehicles.buyer_info END,
+                      notes=EXCLUDED.notes
                     RETURNING id
                 """, (event.sync_id,plate,p.get("brand",""),p.get("model",""),p.get("trim",""),p.get("model_year"),
-                      p.get("transmission",""),p.get("color",""),p.get("fuel_type",""),p.get("purchase_price",0),
-                      p.get("sale_price",0),p.get("listing_price",0),p.get("purchase_date") or None,p.get("sale_date") or None,
-                      p.get("status","Stokta"),p.get("buyer_info",""),p.get("notes",""))).fetchone()
+                      p.get("transmission",""),p.get("color",""),p.get("fuel_type",""),
+                      p.get("purchase_price",0) if user["role"]=="manager" else 0,
+                      p.get("sale_price",0) if user["role"]=="manager" else 0,
+                      p.get("listing_price",0),p.get("purchase_date") or None,p.get("sale_date") or None,
+                      p.get("status","Stokta"),p.get("buyer_info","") if user["role"]=="manager" else "",
+                      p.get("notes",""),user["role"],user["role"],user["role"])).fetchone()
                 rid = row["id"]
             elif event.entity == "expenses":
                 vehicle_id = None
