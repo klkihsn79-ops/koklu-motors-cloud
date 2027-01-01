@@ -759,7 +759,7 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                     INSERT INTO vehicles(sync_id,plate,brand,model,trim,model_year,transmission,color,fuel_type,
                       purchase_price,sale_price,listing_price,purchase_date,sale_date,status,buyer_info,notes)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                    ON CONFLICT(sync_id) DO UPDATE SET plate=EXCLUDED.plate,brand=EXCLUDED.brand,model=EXCLUDED.model,
+                    ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET plate=EXCLUDED.plate,brand=EXCLUDED.brand,model=EXCLUDED.model,
                       trim=EXCLUDED.trim,model_year=EXCLUDED.model_year,transmission=EXCLUDED.transmission,
                       color=EXCLUDED.color,fuel_type=EXCLUDED.fuel_type,purchase_price=EXCLUDED.purchase_price,
                       sale_price=EXCLUDED.sale_price,listing_price=EXCLUDED.listing_price,purchase_date=EXCLUDED.purchase_date,
@@ -780,7 +780,7 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                 row = conn.execute("""
                     INSERT INTO expenses(sync_id,vehicle_id,expense_type,amount,payer,payment_method,expense_date,description,created_by)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                    ON CONFLICT(sync_id) DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,expense_type=EXCLUDED.expense_type,
+                    ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,expense_type=EXCLUDED.expense_type,
                       amount=EXCLUDED.amount,payer=EXCLUDED.payer,payment_method=EXCLUDED.payment_method,
                       expense_date=EXCLUDED.expense_date,description=EXCLUDED.description
                     RETURNING id
@@ -791,7 +791,7 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                 row = conn.execute("""
                     INSERT INTO partner_transactions(sync_id,partner_username,partner,direction,amount,account,transaction_date,description,source_type)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'local_sync')
-                    ON CONFLICT(sync_id) DO UPDATE SET partner_username=EXCLUDED.partner_username,partner=EXCLUDED.partner,
+                    ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET partner_username=EXCLUDED.partner_username,partner=EXCLUDED.partner,
                       direction=EXCLUDED.direction,amount=EXCLUDED.amount,account=EXCLUDED.account,
                       transaction_date=EXCLUDED.transaction_date,description=EXCLUDED.description
                     RETURNING id
@@ -815,19 +815,19 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                 if not vr: raise HTTPException(409, "Araç bağımlılığı bulunamadı.")
                 if event.entity == "vehicle_insurance":
                     row=conn.execute("""INSERT INTO vehicle_insurance(sync_id,vehicle_id,start_date,end_date,amount,payer)
-                        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,
+                        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,
                         start_date=EXCLUDED.start_date,end_date=EXCLUDED.end_date,amount=EXCLUDED.amount,payer=EXCLUDED.payer RETURNING id""",
                         (event.sync_id,vr["id"],p["start_date"],p["end_date"],p.get("amount",0),p.get("payer","ŞİRKET"))).fetchone()
                 else:
                     row=conn.execute("""INSERT INTO vehicle_inspections(sync_id,vehicle_id,inspection_date,next_due_date,amount,payer,notes)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,
+                        VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,
                         inspection_date=EXCLUDED.inspection_date,next_due_date=EXCLUDED.next_due_date,amount=EXCLUDED.amount,
                         payer=EXCLUDED.payer,notes=EXCLUDED.notes RETURNING id""",
                         (event.sync_id,vr["id"],p["inspection_date"],p["next_due_date"],p.get("amount",0),p.get("payer","ŞİRKET"),p.get("notes",""))).fetchone()
                 rid=row["id"]
             elif event.entity == "company_loans":
                 row=conn.execute("""INSERT INTO company_loans(sync_id,borrower_type,borrower,lender,principal,interest_rate,term_months,payment_frequency,first_payment_date,fees,purpose)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET borrower_type=EXCLUDED.borrower_type,
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET borrower_type=EXCLUDED.borrower_type,
                     borrower=EXCLUDED.borrower,lender=EXCLUDED.lender,principal=EXCLUDED.principal,interest_rate=EXCLUDED.interest_rate,
                     term_months=EXCLUDED.term_months,payment_frequency=EXCLUDED.payment_frequency,first_payment_date=EXCLUDED.first_payment_date,
                     fees=EXCLUDED.fees,purpose=EXCLUDED.purpose RETURNING id""",
@@ -836,7 +836,7 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                 rid=row["id"]
             elif event.entity == "credit_cards":
                 row=conn.execute("""INSERT INTO credit_cards(sync_id,card_type,owner,bank,card_name,credit_limit,statement_day,due_day,active)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET card_type=EXCLUDED.card_type,owner=EXCLUDED.owner,
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET card_type=EXCLUDED.card_type,owner=EXCLUDED.owner,
                     bank=EXCLUDED.bank,card_name=EXCLUDED.card_name,credit_limit=EXCLUDED.credit_limit,statement_day=EXCLUDED.statement_day,
                     due_day=EXCLUDED.due_day,active=EXCLUDED.active RETURNING id""",
                     (event.sync_id,p["card_type"],p["owner"],p["bank"],p["card_name"],p.get("credit_limit",0),p.get("statement_day",1),
@@ -847,13 +847,13 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                 if not cr: raise HTTPException(409,"Kart bağımlılığı bulunamadı; önce kart senkronize edilmeli.")
                 if event.entity=="card_expenses":
                     row=conn.execute("""INSERT INTO card_expenses(sync_id,card_id,expense_type,expense_scope,amount,expense_date,description)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET card_id=EXCLUDED.card_id,
+                        VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET card_id=EXCLUDED.card_id,
                         expense_type=EXCLUDED.expense_type,expense_scope=EXCLUDED.expense_scope,amount=EXCLUDED.amount,
                         expense_date=EXCLUDED.expense_date,description=EXCLUDED.description RETURNING id""",
                         (event.sync_id,cr["id"],p["expense_type"],p["expense_scope"],p["amount"],p["expense_date"],p.get("description",""))).fetchone()
                 else:
                     row=conn.execute("""INSERT INTO card_payments(sync_id,card_id,amount,payment_date,account,description)
-                        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET card_id=EXCLUDED.card_id,
+                        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET card_id=EXCLUDED.card_id,
                         amount=EXCLUDED.amount,payment_date=EXCLUDED.payment_date,account=EXCLUDED.account,
                         description=EXCLUDED.description RETURNING id""",
                         (event.sync_id,cr["id"],p["amount"],p["payment_date"],p["account"],p.get("description",""))).fetchone()
@@ -878,7 +878,7 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                 else:
                     conn.execute("""INSERT INTO vehicle_photos(sync_id,vehicle_id,slot,file_path,storage_path,mime_type)
                         VALUES (%s,%s,%s,'',%s,%s)
-                        ON CONFLICT(sync_id) DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,slot=EXCLUDED.slot,
+                        ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,slot=EXCLUDED.slot,
                         storage_path=EXCLUDED.storage_path,mime_type=EXCLUDED.mime_type,updated_at=NOW()""",
                         (event.sync_id,vr["id"],slot,storage_path,mime_type))
                 rid = event.sync_id
@@ -886,7 +886,7 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                 row = conn.execute("""
                     INSERT INTO company_transactions(sync_id,direction,account,amount,txn_date,description,created_by,source_type)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,'local_sync')
-                    ON CONFLICT(sync_id) DO UPDATE SET direction=EXCLUDED.direction,account=EXCLUDED.account,
+                    ON CONFLICT(sync_id) WHERE sync_id IS NOT NULL DO UPDATE SET direction=EXCLUDED.direction,account=EXCLUDED.account,
                       amount=EXCLUDED.amount,txn_date=EXCLUDED.txn_date,description=EXCLUDED.description
                     RETURNING id
                 """, (event.sync_id,p["direction"],p["account"],p["amount"],p["txn_date"],p.get("description",""),user["username"])).fetchone()
