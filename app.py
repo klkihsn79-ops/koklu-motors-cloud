@@ -487,6 +487,12 @@ def _audit(user, action, detail):
         conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
                      (user["username"], action, psycopg.types.json.Jsonb(detail or {})))
 
+def _emit_sync(conn, entity, sync_id, payload, user):
+    conn.execute(
+        "INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,%s,'upsert',%s,%s,%s)",
+        (str(uuid4()), entity, sync_id, psycopg.types.json.Jsonb(payload), user["username"])
+    )
+
 @app.get("/api/vehicles/{vehicle_id}/profile")
 def cloud_vehicle_profile(vehicle_id: int, user=Depends(current_user)):
     with db() as conn:
@@ -497,14 +503,18 @@ def cloud_vehicle_profile(vehicle_id: int, user=Depends(current_user)):
 def save_cloud_vehicle_profile(vehicle_id:int, body:dict=Body(...), user=Depends(manager_only)):
     with db() as conn:
         if not conn.execute("SELECT id FROM vehicles WHERE id=%s",(vehicle_id,)).fetchone(): raise HTTPException(404,"Araç bulunamadı.")
-        conn.execute("""INSERT INTO vehicle_profiles(vehicle_id,damage_status,tramer_status,tramer_amount,mileage,inspection_date,insurance_date,bodywork_json,notes)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-        ON CONFLICT(vehicle_id) DO UPDATE SET damage_status=EXCLUDED.damage_status,tramer_status=EXCLUDED.tramer_status,
+        vehicle_sync = conn.execute("SELECT sync_id FROM vehicles WHERE id=%s",(vehicle_id,)).fetchone()
+        sync_id = conn.execute("SELECT sync_id FROM vehicle_profiles WHERE vehicle_id=%s",(vehicle_id,)).fetchone()
+        profile_sid = sync_id["sync_id"] if sync_id and sync_id["sync_id"] else str(uuid4())
+        conn.execute("""INSERT INTO vehicle_profiles(vehicle_id,sync_id,damage_status,tramer_status,tramer_amount,mileage,inspection_date,insurance_date,bodywork_json,notes)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        ON CONFLICT(vehicle_id) DO UPDATE SET sync_id=EXCLUDED.sync_id,damage_status=EXCLUDED.damage_status,tramer_status=EXCLUDED.tramer_status,
         tramer_amount=EXCLUDED.tramer_amount,mileage=EXCLUDED.mileage,inspection_date=EXCLUDED.inspection_date,
         insurance_date=EXCLUDED.insurance_date,bodywork_json=EXCLUDED.bodywork_json,notes=EXCLUDED.notes""",
-        (vehicle_id,body.get("damage_status","Satışa Hazır"),body.get("tramer_status","Hasar kaydı yok"),body.get("tramer_amount",0),
+        (vehicle_id,profile_sid,body.get("damage_status","Satışa Hazır"),body.get("tramer_status","Hasar kaydı yok"),body.get("tramer_amount",0),
          body.get("mileage",0),body.get("inspection_date") or None,body.get("insurance_date") or None,
          psycopg.types.json.Jsonb(body.get("bodywork_json") or {}),body.get("notes","")))
+        _emit_sync(conn,"vehicle_profiles",profile_sid,{"vehicle_sync_id":vehicle_sync["sync_id"],**body},user)
     _audit(user,"Araç ekspertiz bilgisi güncelledi",{"vehicle_id":vehicle_id})
     return {"ok":True}
 
@@ -516,8 +526,11 @@ def list_cloud_insurance(user=Depends(current_user)):
 @app.post("/api/insurance")
 def create_cloud_insurance(body:dict=Body(...),user=Depends(manager_only)):
     with db() as conn:
-        row=conn.execute("INSERT INTO vehicle_insurance(vehicle_id,start_date,end_date,amount,payer) VALUES (%s,%s,%s,%s,%s) RETURNING id",
-         (body["vehicle_id"],body["start_date"],body["end_date"],body.get("amount",0),body.get("payer","ŞİRKET"))).fetchone()
+        vehicle=conn.execute("SELECT sync_id FROM vehicles WHERE id=%s",(body["vehicle_id"],)).fetchone()
+        sid=str(uuid4())
+        row=conn.execute("INSERT INTO vehicle_insurance(sync_id,vehicle_id,start_date,end_date,amount,payer) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
+         (sid,body["vehicle_id"],body["start_date"],body["end_date"],body.get("amount",0),body.get("payer","ŞİRKET"))).fetchone()
+        _emit_sync(conn,"vehicle_insurance",sid,{"vehicle_sync_id":vehicle["sync_id"],"start_date":body["start_date"],"end_date":body["end_date"],"amount":body.get("amount",0),"payer":body.get("payer","ŞİRKET")},user)
     _audit(user,"Sigorta kaydı ekledi",{"id":row["id"]})
     return {"ok":True,"id":row["id"]}
 
@@ -529,8 +542,11 @@ def list_cloud_inspections(user=Depends(current_user)):
 @app.post("/api/inspections")
 def create_cloud_inspection(body:dict=Body(...),user=Depends(manager_only)):
     with db() as conn:
-        row=conn.execute("INSERT INTO vehicle_inspections(vehicle_id,inspection_date,next_due_date,amount,payer,notes) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
-         (body["vehicle_id"],body["inspection_date"],body["next_due_date"],body.get("amount",0),body.get("payer","ŞİRKET"),body.get("notes",""))).fetchone()
+        vehicle=conn.execute("SELECT sync_id FROM vehicles WHERE id=%s",(body["vehicle_id"],)).fetchone()
+        sid=str(uuid4())
+        row=conn.execute("INSERT INTO vehicle_inspections(sync_id,vehicle_id,inspection_date,next_due_date,amount,payer,notes) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+         (sid,body["vehicle_id"],body["inspection_date"],body["next_due_date"],body.get("amount",0),body.get("payer","ŞİRKET"),body.get("notes",""))).fetchone()
+        _emit_sync(conn,"vehicle_inspections",sid,{"vehicle_sync_id":vehicle["sync_id"],"inspection_date":body["inspection_date"],"next_due_date":body["next_due_date"],"amount":body.get("amount",0),"payer":body.get("payer","ŞİRKET"),"notes":body.get("notes","")},user)
     _audit(user,"Muayene kaydı ekledi",{"id":row["id"]})
     return {"ok":True,"id":row["id"]}
 
@@ -542,11 +558,13 @@ def list_cloud_loans(user=Depends(manager_only)):
 @app.post("/api/loans")
 def create_cloud_loan(body:dict=Body(...),user=Depends(manager_only)):
     with db() as conn:
-        row=conn.execute("""INSERT INTO company_loans(borrower_type,borrower,lender,principal,interest_rate,term_months,payment_frequency,first_payment_date,fees,purpose)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-        (body["borrower_type"],body["borrower"],body["lender"],body["principal"],body.get("interest_rate",0),
+        sid=str(uuid4())
+        row=conn.execute("""INSERT INTO company_loans(sync_id,borrower_type,borrower,lender,principal,interest_rate,term_months,payment_frequency,first_payment_date,fees,purpose)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+        (sid,body["borrower_type"],body["borrower"],body["lender"],body["principal"],body.get("interest_rate",0),
          body.get("term_months",0),body.get("payment_frequency","Aylık"),body.get("first_payment_date") or None,
          body.get("fees",0),body.get("purpose",""))).fetchone()
+        _emit_sync(conn,"company_loans",sid,{k:body.get(k) for k in ("borrower_type","borrower","lender","principal","interest_rate","term_months","payment_frequency","first_payment_date","fees","purpose")},user)
     _audit(user,"Kredi kaydı ekledi",{"id":row["id"]})
     return {"ok":True,"id":row["id"]}
 
@@ -561,10 +579,12 @@ def list_cloud_cards(user=Depends(manager_only)):
 @app.post("/api/cards")
 def create_cloud_card(body:dict=Body(...),user=Depends(manager_only)):
     with db() as conn:
-        row=conn.execute("""INSERT INTO credit_cards(card_type,owner,bank,card_name,credit_limit,statement_day,due_day,active)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,TRUE) RETURNING id""",
-        (body["card_type"],body["owner"],body["bank"],body["card_name"],body.get("credit_limit",0),
+        sid=str(uuid4())
+        row=conn.execute("""INSERT INTO credit_cards(sync_id,card_type,owner,bank,card_name,credit_limit,statement_day,due_day,active)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,TRUE) RETURNING id""",
+        (sid,body["card_type"],body["owner"],body["bank"],body["card_name"],body.get("credit_limit",0),
          body.get("statement_day",1),body.get("due_day",10))).fetchone()
+        _emit_sync(conn,"credit_cards",sid,{k:body.get(k) for k in ("card_type","owner","bank","card_name","credit_limit","statement_day","due_day")}|{"active":True},user)
     _audit(user,"Kredi kartı tanımladı",{"id":row["id"]})
     return {"ok":True,"id":row["id"]}
 
