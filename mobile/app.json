@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Köklü Motors",
+    "slug": "koklu-motors",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "scheme": "koklumotors",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.koklumotors.mobile"
+    },
+    "android": {
+      "package": "com.koklumotors.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#101113"
+      }
+    },
+    "plugins": ["expo-secure-store"]
+  }
+}
