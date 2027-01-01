@@ -720,7 +720,15 @@ def create_cloud_inspection(body:dict=Body(...),user=Depends(manager_only)):
 @app.get("/api/loans")
 def list_cloud_loans(user=Depends(manager_only)):
     with db() as conn:
-        return conn.execute("SELECT * FROM company_loans ORDER BY id DESC").fetchall()
+        rows = conn.execute("SELECT * FROM company_loans ORDER BY id DESC").fetchall()
+    # interest_rate is the total flat interest percentage for the entire loan term.
+    for row in rows:
+        principal = float(row.get("principal") or 0)
+        rate = float(row.get("interest_rate") or 0)
+        row["total_interest"] = round(principal * rate / 100, 2)
+        row["total_repayment"] = round(principal + row["total_interest"], 2)
+        row["installment_amount"] = round(row["total_repayment"] / max(int(row.get("term_months") or 1), 1), 2)
+    return rows
 
 @app.post("/api/loans")
 def create_cloud_loan(body:dict=Body(...),user=Depends(manager_only)):
@@ -734,6 +742,35 @@ def create_cloud_loan(body:dict=Body(...),user=Depends(manager_only)):
         _emit_sync(conn,"company_loans",sid,{k:body.get(k) for k in ("borrower_type","borrower","lender","principal","interest_rate","term_months","payment_frequency","first_payment_date","fees","purpose")},user)
     _audit(user,"Kredi kaydı ekledi",{"id":row["id"]})
     return {"ok":True,"id":row["id"]}
+
+@app.put("/api/loans/{loan_id}")
+def update_cloud_loan(loan_id:int,body:dict=Body(...),user=Depends(manager_only)):
+    with db() as conn:
+        old=conn.execute("SELECT * FROM company_loans WHERE id=%s FOR UPDATE",(loan_id,)).fetchone()
+        if not old: raise HTTPException(404,"Kredi kaydı bulunamadı.")
+        fields=("borrower_type","borrower","lender","principal","interest_rate","term_months","payment_frequency","first_payment_date","fees","purpose")
+        values={k:body.get(k,old.get(k)) for k in fields}
+        conn.execute("""UPDATE company_loans SET borrower_type=%s,borrower=%s,lender=%s,principal=%s,interest_rate=%s,
+            term_months=%s,payment_frequency=%s,first_payment_date=%s,fees=%s,purpose=%s WHERE id=%s""",
+            (values["borrower_type"],values["borrower"],values["lender"],values["principal"],values["interest_rate"],
+             values["term_months"],values["payment_frequency"],values["first_payment_date"] or None,values["fees"],values["purpose"],loan_id))
+        sid=old.get("sync_id")
+        if sid:
+            _emit_sync(conn,"company_loans",sid,values,user)
+    _audit(user,"Kredi kaydını düzenledi",{"id":loan_id})
+    return {"ok":True,"id":loan_id}
+
+@app.delete("/api/loans/{loan_id}")
+def delete_cloud_loan(loan_id:int,user=Depends(manager_only)):
+    with db() as conn:
+        old=conn.execute("SELECT id,sync_id,lender,principal FROM company_loans WHERE id=%s FOR UPDATE",(loan_id,)).fetchone()
+        if not old: raise HTTPException(404,"Kredi kaydı bulunamadı.")
+        conn.execute("DELETE FROM company_loans WHERE id=%s",(loan_id,))
+        if old.get("sync_id"):
+            conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'company_loans','delete',%s,%s,%s)",
+                (str(uuid4()),old["sync_id"],psycopg.types.json.Jsonb({}),user["username"]))
+    _audit(user,"Kredi kaydını sildi",{"id":loan_id,"lender":old["lender"],"principal":float(old["principal"])})
+    return {"ok":True,"id":loan_id}
 
 @app.get("/api/cards")
 def list_cloud_cards(user=Depends(manager_only)):
