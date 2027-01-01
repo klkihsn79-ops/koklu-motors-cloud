@@ -197,12 +197,12 @@ function formatBodywork(value){
   const data=normalizeBodywork(value);
   if(!Object.keys(data).length)return '';
   if(Object.keys(data).length===1&&typeof data.notes==='string')return data.notes;
-  return Object.entries(data).map(([key,val])=>key+': '+(val&&typeof val==='object'?JSON.stringify(val):String(val??''))).join('\\n');
+  return Object.entries(data).map(([key,val])=>key+': '+(val&&typeof val==='object'?JSON.stringify(val):String(val??''))).join('\n');
 }
 function parseBodyworkText(value){
   const raw=value.trim();if(!raw)return {};
   try{const parsed=JSON.parse(raw);if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))return parsed}catch(_){}
-  const lines=raw.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean),result={};
+  const lines=raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),result={};
   for(const line of lines){const split=line.indexOf(':');if(split>0)result[line.slice(0,split).trim()]=line.slice(split+1).trim()}
   return Object.keys(result).length===lines.length?result:{notes:raw};
 }
