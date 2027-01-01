@@ -562,7 +562,7 @@ def init_sync_schema():
     with db() as conn:
         for table in ("vehicles", "expenses", "partner_transactions", "company_transactions"):
             conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS sync_id TEXT")
-            conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS ux_{table}_sync_id ON {table}(sync_id) WHERE sync_id IS NOT NULL")
+            conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS ux_{table}_sync_id ON {table}(sync_id)")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS sync_events (
                 id BIGSERIAL PRIMARY KEY,
