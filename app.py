@@ -238,13 +238,20 @@ def create_vehicle(body: VehicleCreateBody, user=Depends(manager_only)):
         raise HTTPException(400, "Plaka zorunludur.")
     with db() as conn:
         try:
+            sync_id = str(uuid4())
             row = conn.execute("""INSERT INTO vehicles
-                (plate,brand,model,trim,model_year,transmission,color,fuel_type,purchase_price,
+                (sync_id,plate,brand,model,trim,model_year,transmission,color,fuel_type,purchase_price,
                  listing_price,purchase_date,notes)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-                (plate, body.brand.strip(), body.model.strip(), body.trim.strip(), body.model_year,
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                (sync_id,plate, body.brand.strip(), body.model.strip(), body.trim.strip(), body.model_year,
                  body.transmission, body.color.strip(), body.fuel_type, body.purchase_price,
                  body.listing_price, body.purchase_date, body.notes.strip())).fetchone()
+            sync_payload = {"plate":plate,"brand":body.brand.strip(),"model":body.model.strip(),"trim":body.trim.strip(),
+                "model_year":body.model_year,"transmission":body.transmission,"color":body.color.strip(),"fuel_type":body.fuel_type,
+                "purchase_price":body.purchase_price,"sale_price":0,"listing_price":body.listing_price,
+                "purchase_date":body.purchase_date,"sale_date":None,"status":"Stokta","buyer_info":"","notes":body.notes.strip()}
+            conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'vehicles','upsert',%s,%s,%s)",
+                (str(uuid4()),sync_id,psycopg.types.json.Jsonb(sync_payload),user["username"]))
         except psycopg.errors.UniqueViolation:
             raise HTTPException(409, "Bu plaka ile kayıtlı bir araç zaten var.")
         conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
@@ -280,10 +287,17 @@ def add_expense(body: ExpenseBody, user=Depends(current_user)):
     with db() as conn:
         if body.vehicle_id and not conn.execute("SELECT id FROM vehicles WHERE id=%s", (body.vehicle_id,)).fetchone():
             raise HTTPException(404, "Araç bulunamadı.")
-        row = conn.execute("""INSERT INTO expenses(vehicle_id,expense_type,amount,payer,payment_method,
-            expense_date,description,created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-            (body.vehicle_id, body.expense_type.strip(), body.amount, payer, body.payment_method,
+        sync_id = str(uuid4())
+        vehicle = conn.execute("SELECT plate FROM vehicles WHERE id=%s",(body.vehicle_id,)).fetchone() if body.vehicle_id else None
+        row = conn.execute("""INSERT INTO expenses(sync_id,vehicle_id,expense_type,amount,payer,payment_method,
+            expense_date,description,created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (sync_id,body.vehicle_id, body.expense_type.strip(), body.amount, payer, body.payment_method,
              body.expense_date, body.description, user["username"])).fetchone()
+        sync_payload={"vehicle_plate":vehicle["plate"] if vehicle else None,"expense_type":body.expense_type.strip(),
+            "amount":body.amount,"payer":payer,"payment_method":body.payment_method,
+            "expense_date":body.expense_date,"description":body.description}
+        conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'expenses','upsert',%s,%s,%s)",
+            (str(uuid4()),sync_id,psycopg.types.json.Jsonb(sync_payload),user["username"]))
         partner = payer if payer in {"IHSAN", "ERKAN", "AKAY"} else None
         if partner:
             conn.execute("""INSERT INTO partner_transactions
@@ -300,7 +314,7 @@ def add_expense(body: ExpenseBody, user=Depends(current_user)):
 def delete_expense(expense_id: int, user=Depends(manager_only)):
     with db() as conn:
         expense = conn.execute(
-            "SELECT id, expense_type, amount, payer, vehicle_id FROM expenses WHERE id=%s FOR UPDATE",
+            "SELECT id, sync_id, expense_type, amount, payer, vehicle_id FROM expenses WHERE id=%s FOR UPDATE",
             (expense_id,)
         ).fetchone()
         if not expense:
@@ -313,6 +327,9 @@ def delete_expense(expense_id: int, user=Depends(manager_only)):
             (expense_id,)
         )
         conn.execute("DELETE FROM expenses WHERE id=%s", (expense_id,))
+        if expense["sync_id"]:
+            conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'expenses','delete',%s,%s,%s)",
+                (str(uuid4()),expense["sync_id"],psycopg.types.json.Jsonb({}),user["username"]))
         conn.execute(
             "INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
             (user["username"], "Masraf sildi", psycopg.types.json.Jsonb({
@@ -385,10 +402,15 @@ def add_partner_transaction(body: PartnerTransactionBody, user=Depends(manager_o
     if body.account not in {"Kasa","Banka"}:
         raise HTTPException(400, "Hesap türü geçersiz.")
     with db() as conn:
+        sync_id=str(uuid4())
         row = conn.execute("""
-            INSERT INTO partner_transactions(partner_username,partner,amount,direction,account,transaction_date,description,source_type)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,'manual') RETURNING id
-        """, (partner,partner,body.amount,body.direction,body.account,body.txn_date,body.description)).fetchone()
+            INSERT INTO partner_transactions(sync_id,partner_username,partner,amount,direction,account,transaction_date,description,source_type)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'manual') RETURNING id
+        """, (sync_id,partner,partner,body.amount,body.direction,body.account,body.txn_date,body.description)).fetchone()
+        sync_payload={"partner_username":partner,"partner":partner,"direction":body.direction,"amount":body.amount,
+            "account":body.account,"txn_date":body.txn_date,"description":body.description}
+        conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'partner_transactions','upsert',%s,%s,%s)",
+            (str(uuid4()),sync_id,psycopg.types.json.Jsonb(sync_payload),user["username"]))
         conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
             (user["username"], "Ortak cari hareketi ekledi", psycopg.types.json.Jsonb(
                 {"transaction_id":row["id"],"partner":partner,"direction":body.direction,"amount":body.amount})))
@@ -415,10 +437,14 @@ def add_company_transaction(body: CompanyTransactionBody, user=Depends(manager_o
     if body.account not in {"Kasa","Banka"}:
         raise HTTPException(400, "Hesap türü geçersiz.")
     with db() as conn:
+        sync_id=str(uuid4())
         row = conn.execute("""
-            INSERT INTO company_transactions(direction,account,amount,txn_date,description,created_by,source_type)
-            VALUES (%s,%s,%s,%s,%s,%s,'manual') RETURNING id
-        """, (body.direction,body.account,body.amount,body.txn_date,body.description,user["username"])).fetchone()
+            INSERT INTO company_transactions(sync_id,direction,account,amount,txn_date,description,created_by,source_type)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,'manual') RETURNING id
+        """, (sync_id,body.direction,body.account,body.amount,body.txn_date,body.description,user["username"])).fetchone()
+        sync_payload={"direction":body.direction,"account":body.account,"amount":body.amount,"txn_date":body.txn_date,"description":body.description}
+        conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'company_transactions','upsert',%s,%s,%s)",
+            (str(uuid4()),sync_id,psycopg.types.json.Jsonb(sync_payload),user["username"]))
         conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
             (user["username"], "Şirket kasa/banka hareketi ekledi", psycopg.types.json.Jsonb(
                 {"transaction_id":row["id"],"direction":body.direction,"account":body.account,"amount":body.amount})))
@@ -554,7 +580,7 @@ def add_cloud_card_payment(card_id:int,body:dict=Body(...),user=Depends(manager_
 # --- Yerel/bulut çift yönlü senkronizasyon API'si ---
 # Her yerel kayıt kalıcı bir sync_id taşır; event_id tekrar gönderimlerde
 # idempotency sağlar. Var olan kayıtlar silinmez veya yeniden numaralandırılmaz.
-from uuid import UUID
+from uuid import UUID, uuid4
 from pydantic import BaseModel, Field
 
 @app.on_event("startup")
