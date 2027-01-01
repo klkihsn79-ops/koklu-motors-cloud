@@ -15,3 +15,7 @@ export function getDashboard(token:string){return request<DashboardResponse>("/a
 export function getVehicles(token:string){return request<Vehicle[]>("/api/vehicles",token);}
 export function createVehicle(token:string,body:{plate:string;brand:string;model:string;trim:string;model_year:number|null;transmission:string;color:string;fuel_type:string;purchase_price:number;listing_price:number;purchase_date:string;notes:string}){return request<{ok:boolean;id:number;plate:string}>("/api/vehicles",token,{method:"POST",body:JSON.stringify(body)});}
 export function createExpense(token:string,body:{vehicle_id:number|null;expense_type:string;amount:number;payer:string;payment_method:string;expense_date:string;description:string}){return request<{ok:boolean;id:number}>("/api/expenses",token,{method:"POST",body:JSON.stringify(body)});}
+
+export function sellVehicle(token:string,vehicleId:number,body:{sale_price:number;sale_date:string;buyer_info:string}) {
+ return request<{ok:boolean;id:number;status:string}>(`/api/vehicles/${vehicleId}/sale`,token,{method:"PATCH",body:JSON.stringify(body)});
+}
