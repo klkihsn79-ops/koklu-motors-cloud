@@ -137,6 +137,20 @@ async function initVehicleCatalog(){
 initVehicleCatalog();
 
 
+async function toggleVehiclePublication(){
+  if(!currentVehicleId || me?.role!=="manager") return;
+  const button=$("publicationBtn"), next=button.dataset.published!=="true";
+  if(!confirm(next?"Bu aracı müşteri sitesinde yayınlamak istediğine emin misin?":"Bu aracı müşteri sitesinden kaldırmak istediğine emin misin?")) return;
+  button.disabled=true;
+  try{
+    const result=await api("/api/vehicles/"+currentVehicleId+"/publish",{method:"PATCH",body:JSON.stringify({is_published:next})});
+    button.dataset.published=String(result.is_published);
+    button.textContent=result.is_published?"Yayından Kaldır":"İnternet Sitesinde Yayınla";
+    $("publicationStatus").textContent=result.is_published?"İnternet sitesi: Yayında":"İnternet sitesi: Yayında değil";
+    $("publicationStatus").className=result.is_published?"publication-live":"hint";
+    await loadVehicles();
+  }catch(e){alert(e.message)}finally{button.disabled=false}
+}
 async function openVehicle(id){
   try{
     const d=await api(`/api/vehicles/${id}`), v=d.vehicle;
@@ -149,6 +163,12 @@ async function openVehicle(id){
     const fields=[['Plaka',v.plate],['Marka',v.brand],['Model',v.model],['Paket',v.trim],['Model yılı',v.model_year],['Vites',v.transmission],['Renk',v.color],['Yakıt',v.fuel_type],['Alış tarihi',v.purchase_date],['Durum',v.status],['Alış fiyatı',money(v.purchase_price)],['İlan fiyatı',money(v.listing_price)],['Satış fiyatı',money(v.sale_price)],['Açıklama',v.notes]];
     $("detailInfo").innerHTML=fields.map(([k,val])=>`<div><small>${esc(k)}</small><b>${esc(val??'—')}</b></div>`).join('');
     $("detailExpenseTotal").innerHTML=`<p><b>Toplam araç masrafı: ${money(d.expense_total)}</b> · Alış + masraf: ${money(d.stock_cost_total)}</p>`;
+    const pubButton=$("publicationBtn");
+    pubButton.hidden=me?.role!=="manager";
+    pubButton.dataset.published=String(!!v.is_published);
+    pubButton.textContent=v.is_published?"Yayından Kaldır":"İnternet Sitesinde Yayınla";
+    $("publicationStatus").textContent=v.is_published?"İnternet sitesi: Yayında":"İnternet sitesi: Yayında değil";
+    $("publicationStatus").className=v.is_published?"publication-live":"hint";
     await loadVehicleProfile(id);
     $("detailExpenses").innerHTML=d.expenses.map(x=>`<p>${esc(x.expense_date)} · ${esc(x.expense_type)} · ${money(x.amount)} · Ödeyen: ${esc(x.payer)} · ${esc(x.payment_method)}${x.description?' · '+esc(x.description):''}</p>`).join('')||'<p>Bu araca ait masraf kaydı yok.</p>';
   }catch(e){alert(e.message)}
