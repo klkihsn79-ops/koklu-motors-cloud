@@ -746,6 +746,10 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
             p = event.payload
             rid = None
             if event.operation == "delete":
+                if event.entity == "vehicle_photos":
+                    old_photo = conn.execute("SELECT storage_path FROM vehicle_photos WHERE sync_id=%s",(event.sync_id,)).fetchone()
+                    if old_photo and old_photo["storage_path"]:
+                        _storage_request("DELETE", old_photo["storage_path"])
                 conn.execute(f"DELETE FROM {event.entity} WHERE sync_id=%s", (event.sync_id,))
             elif event.entity == "vehicles":
                 plate = str(p.get("plate", "")).strip().upper().replace(" ", "")
@@ -872,8 +876,8 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                         _storage_request("DELETE", old_photo["storage_path"])
                     conn.execute("DELETE FROM vehicle_photos WHERE sync_id=%s",(event.sync_id,))
                 else:
-                    conn.execute("""INSERT INTO vehicle_photos(sync_id,vehicle_id,slot,storage_path,mime_type)
-                        VALUES (%s,%s,%s,%s,%s)
+                    conn.execute("""INSERT INTO vehicle_photos(sync_id,vehicle_id,slot,file_path,storage_path,mime_type)
+                        VALUES (%s,%s,%s,'',%s,%s)
                         ON CONFLICT(sync_id) DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,slot=EXCLUDED.slot,
                         storage_path=EXCLUDED.storage_path,mime_type=EXCLUDED.mime_type,updated_at=NOW()""",
                         (event.sync_id,vr["id"],slot,storage_path,mime_type))
