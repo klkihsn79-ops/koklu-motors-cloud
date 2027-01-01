@@ -549,3 +549,130 @@ def add_cloud_card_payment(card_id:int,body:dict=Body(...),user=Depends(manager_
              (body["account"],body["amount"],body["payment_date"],"Kredi kartı ödemesi: "+card["bank"]+" "+card["card_name"],user["username"],row["id"]))
     _audit(user,"Kart ödemesi ekledi",{"id":row["id"]})
     return {"ok":True,"id":row["id"]}
+
+
+# --- Yerel/bulut çift yönlü senkronizasyon API'si ---
+# Her yerel kayıt kalıcı bir sync_id taşır; event_id tekrar gönderimlerde
+# idempotency sağlar. Var olan kayıtlar silinmez veya yeniden numaralandırılmaz.
+from uuid import UUID
+from pydantic import BaseModel, Field
+
+@app.on_event("startup")
+def init_sync_schema():
+    with db() as conn:
+        for table in ("vehicles", "expenses", "partner_transactions", "company_transactions"):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS sync_id TEXT")
+            conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS ux_{table}_sync_id ON {table}(sync_id) WHERE sync_id IS NOT NULL")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sync_events (
+                id BIGSERIAL PRIMARY KEY,
+                event_id TEXT UNIQUE NOT NULL,
+                entity TEXT NOT NULL,
+                operation TEXT NOT NULL,
+                sync_id TEXT NOT NULL,
+                payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+                username TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+
+class SyncEvent(BaseModel):
+    event_id: str = Field(min_length=8, max_length=80)
+    entity: str
+    operation: str
+    sync_id: str
+    payload: dict = Field(default_factory=dict)
+
+class SyncPushBody(BaseModel):
+    events: list[SyncEvent] = Field(default_factory=list, max_length=250)
+
+@app.post("/api/sync/push")
+def sync_push(body: SyncPushBody, user=Depends(current_user)):
+    allowed = {"vehicles", "expenses", "partner_transactions", "company_transactions"}
+    results = []
+    with db() as conn:
+        for event in body.events:
+            if event.entity not in allowed or event.operation not in {"upsert", "delete"}:
+                raise HTTPException(400, "Senkronizasyon kaydı türü veya işlemi geçersiz.")
+            try:
+                UUID(event.sync_id)
+            except ValueError:
+                raise HTTPException(400, "sync_id UUID biçiminde olmalı.")
+            old = conn.execute("SELECT id FROM sync_events WHERE event_id=%s", (event.event_id,)).fetchone()
+            if old:
+                results.append({"event_id": event.event_id, "status": "duplicate"})
+                continue
+            p = event.payload
+            rid = None
+            if event.operation == "delete":
+                conn.execute(f"DELETE FROM {event.entity} WHERE sync_id=%s", (event.sync_id,))
+            elif event.entity == "vehicles":
+                plate = str(p.get("plate", "")).strip().upper().replace(" ", "")
+                if not plate:
+                    raise HTTPException(400, "Araç senkronizasyonunda plaka zorunludur.")
+                row = conn.execute("""
+                    INSERT INTO vehicles(sync_id,plate,brand,model,trim,model_year,transmission,color,fuel_type,
+                      purchase_price,sale_price,listing_price,purchase_date,sale_date,status,buyer_info,notes)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT(sync_id) DO UPDATE SET plate=EXCLUDED.plate,brand=EXCLUDED.brand,model=EXCLUDED.model,
+                      trim=EXCLUDED.trim,model_year=EXCLUDED.model_year,transmission=EXCLUDED.transmission,
+                      color=EXCLUDED.color,fuel_type=EXCLUDED.fuel_type,purchase_price=EXCLUDED.purchase_price,
+                      sale_price=EXCLUDED.sale_price,listing_price=EXCLUDED.listing_price,purchase_date=EXCLUDED.purchase_date,
+                      sale_date=EXCLUDED.sale_date,status=EXCLUDED.status,buyer_info=EXCLUDED.buyer_info,notes=EXCLUDED.notes
+                    RETURNING id
+                """, (event.sync_id,plate,p.get("brand",""),p.get("model",""),p.get("trim",""),p.get("model_year"),
+                      p.get("transmission",""),p.get("color",""),p.get("fuel_type",""),p.get("purchase_price",0),
+                      p.get("sale_price",0),p.get("listing_price",0),p.get("purchase_date") or None,p.get("sale_date") or None,
+                      p.get("status","Stokta"),p.get("buyer_info",""),p.get("notes",""))).fetchone()
+                rid = row["id"]
+            elif event.entity == "expenses":
+                vehicle_id = None
+                if p.get("vehicle_plate"):
+                    vr = conn.execute("SELECT id FROM vehicles WHERE plate=%s", (str(p["vehicle_plate"]).upper().replace(" ",""),)).fetchone()
+                    if not vr:
+                        raise HTTPException(409, "Masrafın bağlı olduğu araç bulutta bulunamadı; önce araç senkronize edilmeli.")
+                    vehicle_id = vr["id"]
+                row = conn.execute("""
+                    INSERT INTO expenses(sync_id,vehicle_id,expense_type,amount,payer,payment_method,expense_date,description,created_by)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT(sync_id) DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,expense_type=EXCLUDED.expense_type,
+                      amount=EXCLUDED.amount,payer=EXCLUDED.payer,payment_method=EXCLUDED.payment_method,
+                      expense_date=EXCLUDED.expense_date,description=EXCLUDED.description
+                    RETURNING id
+                """, (event.sync_id,vehicle_id,p["expense_type"],p["amount"],p.get("payer","ŞİRKET"),
+                      p.get("payment_method","NAKİT"),p["expense_date"],p.get("description",""),user["username"])).fetchone()
+                rid = row["id"]
+            elif event.entity == "partner_transactions":
+                row = conn.execute("""
+                    INSERT INTO partner_transactions(sync_id,partner_username,partner,direction,amount,account,transaction_date,description,source_type)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'local_sync')
+                    ON CONFLICT(sync_id) DO UPDATE SET partner_username=EXCLUDED.partner_username,partner=EXCLUDED.partner,
+                      direction=EXCLUDED.direction,amount=EXCLUDED.amount,account=EXCLUDED.account,
+                      transaction_date=EXCLUDED.transaction_date,description=EXCLUDED.description
+                    RETURNING id
+                """, (event.sync_id,p["partner_username"],p.get("partner",p["partner_username"]),p["direction"],
+                      p["amount"],p.get("account","Kasa"),p["txn_date"],p.get("description",""))).fetchone()
+                rid = row["id"]
+            else:
+                row = conn.execute("""
+                    INSERT INTO company_transactions(sync_id,direction,account,amount,txn_date,description,created_by,source_type)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,'local_sync')
+                    ON CONFLICT(sync_id) DO UPDATE SET direction=EXCLUDED.direction,account=EXCLUDED.account,
+                      amount=EXCLUDED.amount,txn_date=EXCLUDED.txn_date,description=EXCLUDED.description
+                    RETURNING id
+                """, (event.sync_id,p["direction"],p["account"],p["amount"],p["txn_date"],p.get("description",""),user["username"])).fetchone()
+                rid = row["id"]
+            conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,%s,%s,%s,%s,%s)",
+                         (event.event_id,event.entity,event.operation,event.sync_id,psycopg.types.json.Jsonb(p),user["username"]))
+            results.append({"event_id":event.event_id,"status":"applied","remote_id":rid})
+    return {"ok":True,"results":results}
+
+@app.get("/api/sync/pull")
+def sync_pull(after_id: int = 0, limit: int = 250, user=Depends(current_user)):
+    limit = max(1, min(limit, 500))
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT id,event_id,entity,operation,sync_id,payload,username,created_at
+            FROM sync_events WHERE id>%s ORDER BY id LIMIT %s
+        """, (after_id,limit)).fetchall()
+    return {"events":rows,"next_cursor":rows[-1]["id"] if rows else after_id}
