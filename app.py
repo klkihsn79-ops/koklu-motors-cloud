@@ -855,6 +855,15 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                 UUID(event.sync_id)
             except ValueError:
                 raise HTTPException(400, "sync_id UUID biçiminde olmalı.")
+            # Enforce permissions here too; client-side hiding is not a security boundary.
+            if event.operation == "delete" and user["role"] != "manager":
+                raise HTTPException(403, "Kayıt silme yetkisi yalnızca yöneticidedir.")
+            if user["role"] != "manager" and event.entity in {
+                "partner_transactions", "company_transactions", "company_loans",
+                "credit_cards", "card_expenses", "card_payments",
+                "vehicle_insurance", "vehicle_inspections"
+            }:
+                raise HTTPException(403, "Bu finansal veya yönetici işlemine erişim yetkiniz yok.")
             old = conn.execute("SELECT id FROM sync_events WHERE event_id=%s", (event.event_id,)).fetchone()
             if old:
                 results.append({"event_id": event.event_id, "status": "duplicate"})
