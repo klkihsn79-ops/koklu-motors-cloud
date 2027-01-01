@@ -242,8 +242,11 @@ def set_vehicle_publication(vehicle_id: int, body: dict = Body(...), user=Depend
 def public_vehicle_list():
     with db() as conn:
         rows = conn.execute("""
-            SELECT id,brand,model,trim,model_year,transmission,color,fuel_type,listing_price
-            FROM vehicles WHERE is_published=TRUE AND status='Stokta'
+            SELECT v.id,v.brand,v.model,v.trim,v.model_year,v.transmission,v.color,v.fuel_type,v.listing_price,
+                   COALESCE(vp.mileage,0) AS mileage
+            FROM vehicles v
+            LEFT JOIN vehicle_profiles vp ON vp.vehicle_id=v.id
+            WHERE v.is_published=TRUE AND v.status='Stokta'
             ORDER BY created_at DESC,id DESC
         """).fetchall()
         for row in rows:
