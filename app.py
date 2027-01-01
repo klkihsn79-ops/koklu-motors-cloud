@@ -182,6 +182,27 @@ def home(request: Request):
     with open(f"static/{page}", encoding="utf-8") as f:
         return f.read()
 
+@app.get("/robots.txt")
+def robots_txt(request: Request):
+    host = (request.headers.get("host") or "www.koklumotors.com").split(":")[0].lower()
+    base = "https://www.koklumotors.com" if host in {"www.koklumotors.com", "koklumotors.com"} else "https://www.koklumotors.com"
+    return Response(
+        content=f"User-agent: *\\nAllow: /\\nDisallow: /api/\\nDisallow: /panel\\nSitemap: {base}/sitemap.xml\\n",
+        media_type="text/plain; charset=utf-8"
+    )
+
+@app.get("/sitemap.xml")
+def sitemap_xml():
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://www.koklumotors.com/</loc>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>"""
+    return Response(content=xml, media_type="application/xml")
+
 @app.get("/api/health")
 def health():
     with db() as conn:
