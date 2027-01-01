@@ -240,7 +240,7 @@ def set_vehicle_publication(vehicle_id: int, body: dict = Body(...), user=Depend
 def public_vehicle_list():
     with db() as conn:
         rows = conn.execute("""
-            SELECT id,brand,model,trim,model_year,transmission,color,fuel_type,listing_price,notes
+            SELECT id,brand,model,trim,model_year,transmission,color,fuel_type,listing_price
             FROM vehicles WHERE is_published=TRUE AND status='Stokta'
             ORDER BY created_at DESC,id DESC
         """).fetchall()
@@ -255,7 +255,7 @@ def public_vehicle_list():
 def get_vehicle_detail(vehicle_id: int, user=Depends(current_user)):
     with db() as conn:
         vehicle = conn.execute("""SELECT id,plate,brand,model,trim,model_year,transmission,color,fuel_type,
-            purchase_price,sale_price,listing_price,purchase_date,sale_date,status,buyer_info,notes
+            purchase_price,sale_price,listing_price,purchase_date,sale_date,status,buyer_info,notes,is_published
             FROM vehicles WHERE id=%s""", (vehicle_id,)).fetchone()
         if not vehicle:
             raise HTTPException(404, "Araç bulunamadı.")
