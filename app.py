@@ -1,6 +1,10 @@
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from urllib.request import Request as UrlRequest, urlopen
+import urllib.parse
+from urllib.error import HTTPError, URLError
+from fastapi.responses import Response
 
 import psycopg
 from psycopg.rows import dict_row
@@ -634,6 +638,60 @@ def add_cloud_card_payment(card_id:int,body:dict=Body(...),user=Depends(manager_
     return {"ok":True,"id":row["id"]}
 
 
+
+
+# Private Supabase Storage helpers. The service-role key stays server-side.
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+PHOTO_BUCKET = "koklu-vehicle-photos"
+
+def _storage_request(method: str, object_path: str, data: bytes = None, mime_type: str = "application/octet-stream"):
+    if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
+        raise HTTPException(503, "Fotoğraf deposu yapılandırılmamış.")
+    safe_path = "/".join(urllib.parse.quote(part, safe="") for part in object_path.split("/") if part)
+    url = f"{SUPABASE_URL}/storage/v1/object/{PHOTO_BUCKET}/{safe_path}"
+    headers = {"apikey": SUPABASE_SERVICE_ROLE_KEY, "Authorization": "Bearer " + SUPABASE_SERVICE_ROLE_KEY}
+    if data is not None:
+        headers["Content-Type"] = mime_type
+        headers["x-upsert"] = "true"
+    req = UrlRequest(url, data=data, headers=headers, method=method)
+    try:
+        with urlopen(req, timeout=45) as response:
+            return response.read()
+    except HTTPError as exc:
+        detail = exc.read(500).decode("utf-8", "replace")
+        if exc.code == 404 and method == "DELETE": return b""
+        raise HTTPException(502, f"Fotoğraf deposu hatası ({exc.code}): {detail[:250]}")
+    except URLError:
+        raise HTTPException(502, "Fotoğraf deposuna bağlanılamadı.")
+
+@app.put("/api/sync/photos/{photo_sync_id}")
+async def upload_sync_photo(photo_sync_id: str, request: Request, user=Depends(current_user)):
+    try: UUID(photo_sync_id)
+    except ValueError: raise HTTPException(400, "Fotoğraf kimliği geçersiz.")
+    body = await request.body()
+    if not body or len(body) > 20 * 1024 * 1024:
+        raise HTTPException(413, "Fotoğraf boş veya 20 MB sınırını aşıyor.")
+    mime_type = request.headers.get("content-type", "application/octet-stream").split(";")[0].lower()
+    allowed = {"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/heic":"heic"}
+    if mime_type not in allowed: raise HTTPException(415, "Desteklenmeyen fotoğraf biçimi.")
+    with db() as conn:
+        row = conn.execute("SELECT sync_id FROM vehicle_photos WHERE sync_id=%s",(photo_sync_id,)).fetchone()
+        # Metadata is supplied by the following idempotent sync event; use a stable key now.
+    object_path = f"{photo_sync_id}.{allowed[mime_type]}"
+    _storage_request("POST", object_path, body, mime_type)
+    return {"ok":True,"storage_path":object_path,"mime_type":mime_type,"size":len(body)}
+
+@app.get("/api/sync/photos/{photo_sync_id}")
+def download_sync_photo(photo_sync_id: str, user=Depends(current_user)):
+    try: UUID(photo_sync_id)
+    except ValueError: raise HTTPException(400, "Fotoğraf kimliği geçersiz.")
+    with db() as conn:
+        row = conn.execute("SELECT storage_path,mime_type FROM vehicle_photos WHERE sync_id=%s",(photo_sync_id,)).fetchone()
+    if not row or not row["storage_path"]: raise HTTPException(404, "Fotoğraf bulunamadı.")
+    content = _storage_request("GET", row["storage_path"])
+    return Response(content=content, media_type=row["mime_type"] or "application/octet-stream", headers={"Cache-Control":"private, no-store"})
+
 # --- Yerel/bulut çift yönlü senkronizasyon API'si ---
 # Her yerel kayıt kalıcı bir sync_id taşır; event_id tekrar gönderimlerde
 # idempotency sağlar. Var olan kayıtlar silinmez veya yeniden numaralandırılmaz.
@@ -797,7 +855,29 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                         (event.sync_id,cr["id"],p["amount"],p["payment_date"],p["account"],p.get("description",""))).fetchone()
                 rid=row["id"]
             elif event.entity == "vehicle_photos":
-                raise HTTPException(501, "Fotoğraf aktarımı Storage entegrasyonu tamamlanınca etkinleştirilecek.")
+                vehicle_sync_id = p.get("vehicle_sync_id")
+                slot = str(p.get("slot") or "")
+                storage_path = str(p.get("storage_path") or "")
+                mime_type = str(p.get("mime_type") or "application/octet-stream")
+                if not vehicle_sync_id or slot not in {"portrait","photo1","photo2","photo3","photo4","photo5","photo6"}:
+                    raise HTTPException(400, "Fotoğraf araç/yuva bilgisi geçersiz.")
+                if event.operation == "upsert" and not storage_path:
+                    raise HTTPException(400, "Fotoğraf dosyası önce güvenli depoya yüklenmeli.")
+                vr = conn.execute("SELECT id FROM vehicles WHERE sync_id=%s",(vehicle_sync_id,)).fetchone()
+                if not vr:
+                    raise HTTPException(409,"Fotoğrafın bağlı olduğu araç bulutta bulunamadı.")
+                if event.operation == "delete":
+                    old_photo = conn.execute("SELECT storage_path FROM vehicle_photos WHERE sync_id=%s",(event.sync_id,)).fetchone()
+                    if old_photo and old_photo["storage_path"]:
+                        _storage_request("DELETE", old_photo["storage_path"])
+                    conn.execute("DELETE FROM vehicle_photos WHERE sync_id=%s",(event.sync_id,))
+                else:
+                    conn.execute("""INSERT INTO vehicle_photos(sync_id,vehicle_id,slot,storage_path,mime_type)
+                        VALUES (%s,%s,%s,%s,%s)
+                        ON CONFLICT(sync_id) DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,slot=EXCLUDED.slot,
+                        storage_path=EXCLUDED.storage_path,mime_type=EXCLUDED.mime_type,updated_at=NOW()""",
+                        (event.sync_id,vr["id"],slot,storage_path,mime_type))
+                rid = event.sync_id
             else:
                 row = conn.execute("""
                     INSERT INTO company_transactions(sync_id,direction,account,amount,txn_date,description,created_by,source_type)
@@ -826,6 +906,13 @@ def sync_pull(after_id: int = 0, limit: int = 250, user=Depends(current_user)):
 @app.on_event("startup")
 def init_extended_sync_schema():
     with db() as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS vehicle_photos(
+            id BIGSERIAL PRIMARY KEY, sync_id TEXT UNIQUE, vehicle_id BIGINT NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+            slot TEXT NOT NULL, storage_path TEXT, mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(vehicle_id,slot))""")
+        conn.execute("ALTER TABLE vehicle_photos ADD COLUMN IF NOT EXISTS storage_path TEXT")
+        conn.execute("ALTER TABLE vehicle_photos ADD COLUMN IF NOT EXISTS mime_type TEXT NOT NULL DEFAULT 'application/octet-stream'")
+        conn.execute("ALTER TABLE vehicle_photos ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
         for table in ["vehicle_profiles","vehicle_photos","vehicle_insurance","vehicle_inspections","company_loans","credit_cards","card_expenses","card_payments"]:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS sync_id TEXT")
             conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS ux_{table}_sync_id ON {table}(sync_id)")
