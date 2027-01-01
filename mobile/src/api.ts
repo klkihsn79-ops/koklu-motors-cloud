@@ -19,3 +19,13 @@ export function createExpense(token:string,body:{vehicle_id:number|null;expense_
 export function sellVehicle(token:string,vehicleId:number,body:{sale_price:number;sale_date:string;buyer_info:string}) {
  return request<{ok:boolean;id:number;status:string}>(`/api/vehicles/${vehicleId}/sale`,token,{method:"PATCH",body:JSON.stringify(body)});
 }
+
+
+export type PartnerLedgerSummary = { username:string; display_name:string; balance:number|string; transaction_count:number };
+export type LedgerTransaction = { id:number; direction:string; amount:number|string; account?:string; transaction_date?:string; txn_date?:string; description?:string };
+export type CompanyLedgerResponse = { transactions:LedgerTransaction[]; balances:Array<{account:string;balance:number|string}> };
+export function getPartnerLedgers(token:string){return request<PartnerLedgerSummary[]>("/api/accounting/partners",token);}
+export function getPartnerLedger(token:string,username:string){return request<LedgerTransaction[]>(`/api/accounting/partners/${encodeURIComponent(username)}`,token);}
+export function getCompanyLedger(token:string){return request<CompanyLedgerResponse>("/api/accounting/company",token);}
+export function addPartnerTransaction(token:string,body:{partner_username:string;direction:string;amount:number;account:string;txn_date:string;description:string}){return request<{ok:boolean;id:number}>("/api/accounting/partners",token,{method:"POST",body:JSON.stringify(body)});}
+export function addCompanyTransaction(token:string,body:{direction:string;account:string;amount:number;txn_date:string;description:string}){return request<{ok:boolean;id:number}>("/api/accounting/company",token,{method:"POST",body:JSON.stringify(body)});}
