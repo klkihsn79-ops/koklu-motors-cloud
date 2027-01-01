@@ -234,15 +234,23 @@ def dashboard(user=Depends(current_user)):
     with db() as conn:
         vehicles = conn.execute("SELECT COUNT(*) AS count, COALESCE(SUM(purchase_price),0) AS purchase_total FROM vehicles WHERE status='Stokta'").fetchone()
         expenses = conn.execute("SELECT COALESCE(SUM(amount),0) AS total FROM expenses").fetchone()
-        recent = conn.execute("SELECT id,plate,brand,model,model_year, purchase_price,sale_price,listing_price,status FROM vehicles ORDER BY id DESC LIMIT 30").fetchall()
-    return {"stock_count": vehicles["count"], "stock_purchase_total": float(vehicles["purchase_total"]), "expense_total": float(expenses["total"]), "vehicles": recent, "role": user["role"]}
+        if user["role"] == "manager":
+            recent = conn.execute("SELECT id,plate,brand,model,model_year,purchase_price,sale_price,listing_price,status FROM vehicles ORDER BY id DESC LIMIT 30").fetchall()
+        else:
+            recent = conn.execute("SELECT id,plate,brand,model,model_year,listing_price,status FROM vehicles ORDER BY id DESC LIMIT 30").fetchall()
+    manager = user["role"] == "manager"
+    return {"stock_count": vehicles["count"], "stock_purchase_total": float(vehicles["purchase_total"]) if manager else None,
+            "expense_total": float(expenses["total"]) if manager else None, "vehicles": recent, "role": user["role"]}
 
 @app.get("/api/vehicles")
 def list_vehicles(user=Depends(current_user)):
     with db() as conn:
+        if user["role"] == "manager":
+            return conn.execute("""SELECT id,plate,brand,model,trim,model_year,transmission,color,fuel_type,
+                purchase_price,sale_price,listing_price,purchase_date,sale_date,status,buyer_info,notes,is_published
+                FROM vehicles ORDER BY id DESC""").fetchall()
         return conn.execute("""SELECT id,plate,brand,model,trim,model_year,transmission,color,fuel_type,
-            purchase_price,sale_price,listing_price,purchase_date,sale_date,status,buyer_info,notes,is_published
-            FROM vehicles ORDER BY id DESC""").fetchall()
+            listing_price,purchase_date,sale_date,status,is_published FROM vehicles ORDER BY id DESC""").fetchall()
 
 @app.patch("/api/vehicles/{vehicle_id}/publish")
 def set_vehicle_publication(vehicle_id: int, body: dict = Body(...), user=Depends(manager_only)):
