@@ -608,8 +608,10 @@ def add_cloud_card_expense(card_id:int,body:dict=Body(...),user=Depends(manager_
         _emit_sync(conn,"card_expenses",sid,{"card_sync_id":card["sync_id"],"expense_type":body["expense_type"],"expense_scope":scope,"amount":body["amount"],"expense_date":body["expense_date"],"description":body.get("description","")},user)
         if scope=="Şirket harcaması" and card["card_type"]=="Ortak kişisel kartı":
             partner={"İhsan Köklü":"IHSAN","Erkan Palabıyık":"ERKAN","İslam Akay Erdem":"AKAY"}.get(card["owner"],card["owner"].upper())
-            conn.execute("INSERT INTO partner_transactions(partner_username,partner,amount,direction,transaction_date,description,source_type,source_id) VALUES (%s,%s,%s,'Ortak masraf ödedi',%s,%s,'card_expense',%s)",
-             (partner,partner,body["amount"],body["expense_date"],"Ortak kişisel kartıyla şirket harcaması",row["id"]))
+            partner_sid=str(uuid4())
+            partner_row=conn.execute("INSERT INTO partner_transactions(sync_id,partner_username,partner,amount,direction,account,transaction_date,description,source_type,source_id) VALUES (%s,%s,%s,%s,'Ortak masraf ödedi','Kasa',%s,%s,'card_expense',%s) RETURNING id",
+             (partner_sid,partner,partner,body["amount"],body["expense_date"],"Ortak kişisel kartıyla şirket harcaması",row["id"])).fetchone()
+            _emit_sync(conn,"partner_transactions",partner_sid,{"partner_username":partner,"partner":partner,"direction":"Ortak masraf ödedi","amount":body["amount"],"account":"Kasa","txn_date":body["expense_date"],"description":"Ortak kişisel kartıyla şirket harcaması"},user)
     _audit(user,"Kart harcaması ekledi",{"id":row["id"]})
     return {"ok":True,"id":row["id"]}
 
@@ -623,8 +625,11 @@ def add_cloud_card_payment(card_id:int,body:dict=Body(...),user=Depends(manager_
          (sid,card_id,body["amount"],body["payment_date"],body["account"],body.get("description",""))).fetchone()
         _emit_sync(conn,"card_payments",sid,{"card_sync_id":card["sync_id"],"amount":body["amount"],"payment_date":body["payment_date"],"account":body["account"],"description":body.get("description","")},user)
         if card["card_type"]=="Şirket kartı":
-            conn.execute("INSERT INTO company_transactions(direction,account,amount,txn_date,description,created_by,source_type,source_id) VALUES ('Çıkış',%s,%s,%s,%s,%s,'card_payment',%s)",
-             (body["account"],body["amount"],body["payment_date"],"Kredi kartı ödemesi: "+card["bank"]+" "+card["card_name"],user["username"],row["id"]))
+            company_sid=str(uuid4())
+            company_description="Kredi kartı ödemesi: "+card["bank"]+" "+card["card_name"]
+            conn.execute("INSERT INTO company_transactions(sync_id,direction,account,amount,txn_date,description,created_by,source_type,source_id) VALUES (%s,'Çıkış',%s,%s,%s,%s,%s,'card_payment',%s)",
+             (company_sid,body["account"],body["amount"],body["payment_date"],company_description,user["username"],row["id"]))
+            _emit_sync(conn,"company_transactions",company_sid,{"direction":"Çıkış","account":body["account"],"amount":body["amount"],"txn_date":body["payment_date"],"description":company_description},user)
     _audit(user,"Kart ödemesi ekledi",{"id":row["id"]})
     return {"ok":True,"id":row["id"]}
 
