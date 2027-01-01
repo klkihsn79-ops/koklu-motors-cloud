@@ -147,6 +147,12 @@ class VehicleCreateBody(BaseModel):
 class ListingPriceBody(BaseModel):
     listing_price: float = Field(ge=0, le=999999999)
 
+class SaleBody(BaseModel):
+    sale_price: float = Field(gt=0, le=999999999)
+    sale_date: str
+    buyer_info: str = Field(default="", max_length=1000)
+
+
 class ExpenseBody(BaseModel):
     vehicle_id: Optional[int] = None
     expense_type: str = Field(min_length=2, max_length=100)
@@ -310,12 +316,16 @@ def get_vehicle_detail(vehicle_id: int, user=Depends(current_user)):
             raise HTTPException(404, "Araç bulunamadı.")
         expenses = conn.execute("""SELECT id,expense_type,amount,payer,payment_method,expense_date,description,created_by
             FROM expenses WHERE vehicle_id=%s ORDER BY expense_date DESC,id DESC""", (vehicle_id,)).fetchall()
+    if user["role"] != "manager":
+        vehicle = {k:v for k,v in vehicle.items() if k not in {"purchase_price","sale_price","buyer_info","notes"}}
+        expenses = [{k:v for k,v in x.items() if k not in {"amount","payer","payment_method"}} for x in expenses]
+        return {"vehicle": vehicle, "expenses": expenses}
     total_expenses = sum(float(x["amount"]) for x in expenses)
     return {"vehicle": vehicle, "expenses": expenses, "expense_total": total_expenses,
             "stock_cost_total": float(vehicle["purchase_price"]) + total_expenses}
 
 @app.post("/api/vehicles")
-def create_vehicle(body: VehicleCreateBody, user=Depends(manager_only)):
+def create_vehicle(body: VehicleCreateBody, user=Depends(current_user)):
     plate = body.plate.strip().upper().replace(" ", "")
     if not plate:
         raise HTTPException(400, "Plaka zorunludur.")
@@ -341,6 +351,33 @@ def create_vehicle(body: VehicleCreateBody, user=Depends(manager_only)):
             (user["username"], "Araç ekledi", psycopg.types.json.Jsonb(
                 {"vehicle_id": row["id"], "plate": plate})))
     return {"ok": True, "id": row["id"], "plate": plate}
+
+@app.patch("/api/vehicles/{vehicle_id}/sale")
+def sell_vehicle(vehicle_id: int, body: SaleBody, user=Depends(current_user)):
+    with db() as conn:
+        vehicle = conn.execute("SELECT * FROM vehicles WHERE id=%s FOR UPDATE", (vehicle_id,)).fetchone()
+        if not vehicle:
+            raise HTTPException(404, "Araç bulunamadı.")
+        if vehicle["status"] != "Stokta":
+            raise HTTPException(400, "Bu araç stokta değil.")
+        sync_id = vehicle["sync_id"] or str(uuid4())
+        conn.execute("""UPDATE vehicles SET sync_id=%s,sale_price=%s,sale_date=%s,buyer_info=%s,
+            status='Satıldı',is_published=FALSE WHERE id=%s""",
+            (sync_id,body.sale_price,body.sale_date,body.buyer_info.strip(),vehicle_id))
+        payload = {"plate":vehicle["plate"],"brand":vehicle["brand"],"model":vehicle["model"],
+            "trim":vehicle["trim"],"model_year":vehicle["model_year"],"transmission":vehicle["transmission"],
+            "color":vehicle["color"],"fuel_type":vehicle["fuel_type"],
+            "purchase_price":float(vehicle["purchase_price"]),"sale_price":body.sale_price,
+            "listing_price":float(vehicle["listing_price"]),
+            "purchase_date":vehicle["purchase_date"].isoformat() if vehicle["purchase_date"] else None,
+            "sale_date":body.sale_date,"status":"Satıldı","buyer_info":body.buyer_info.strip(),
+            "notes":vehicle["notes"]}
+        conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'vehicles','upsert',%s,%s,%s)",
+            (str(uuid4()),sync_id,psycopg.types.json.Jsonb(payload),user["username"]))
+        conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
+            (user["username"],"Araç satışı kaydetti",psycopg.types.json.Jsonb(
+                {"vehicle_id":vehicle_id,"plate":vehicle["plate"],"sale_price":body.sale_price})))
+    return {"ok":True,"id":vehicle_id,"status":"Satıldı"}
 
 @app.patch("/api/vehicles/{vehicle_id}/listing-price")
 def update_listing_price(vehicle_id: int, body: ListingPriceBody, user=Depends(current_user)):
@@ -583,7 +620,7 @@ def cloud_vehicle_profile(vehicle_id: int, user=Depends(current_user)):
     return row or {"vehicle_id":vehicle_id,"damage_status":"Satışa Hazır","tramer_status":"Hasar kaydı yok","tramer_amount":0,"mileage":0,"bodywork_json":{},"notes":""}
 
 @app.put("/api/vehicles/{vehicle_id}/profile")
-def save_cloud_vehicle_profile(vehicle_id:int, body:dict=Body(...), user=Depends(manager_only)):
+def save_cloud_vehicle_profile(vehicle_id:int, body:dict=Body(...), user=Depends(current_user)):
     with db() as conn:
         if not conn.execute("SELECT id FROM vehicles WHERE id=%s",(vehicle_id,)).fetchone(): raise HTTPException(404,"Araç bulunamadı.")
         vehicle_sync = conn.execute("SELECT sync_id FROM vehicles WHERE id=%s",(vehicle_id,)).fetchone()
