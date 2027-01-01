@@ -448,7 +448,7 @@ def update_listing_price(vehicle_id: int, body: ListingPriceBody, user=Depends(c
 def list_expenses(user=Depends(current_user)):
     with db() as conn:
         if user["role"] == "manager":
-            return conn.execute("""SELECT e.id,e.expense_type,e.amount,e.payer,e.payment_method,e.expense_date,
+            return conn.execute("""SELECT e.id,e.vehicle_id,e.expense_type,e.amount,e.payer,e.payment_method,e.expense_date,
                 e.description,e.created_by,v.plate FROM expenses e LEFT JOIN vehicles v ON v.id=e.vehicle_id
                 ORDER BY e.id DESC LIMIT 500""").fetchall()
         # Partners can view operational labels and dates, not financial details.
