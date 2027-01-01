@@ -39,3 +39,7 @@ export function getCards(token:string){return request<CardRecord[]>("/api/cards"
 export function createCard(token:string,body:Record<string,unknown>){return request<{ok:boolean;id:number}>("/api/cards",token,{method:"POST",body:JSON.stringify(body)});}
 export function addCardExpense(token:string,id:number,body:Record<string,unknown>){return request<{ok:boolean;id:number}>(`/api/cards/${id}/expenses`,token,{method:"POST",body:JSON.stringify(body)});}
 export function addCardPayment(token:string,id:number,body:Record<string,unknown>){return request<{ok:boolean;id:number}>(`/api/cards/${id}/payments`,token,{method:"POST",body:JSON.stringify(body)});}
+
+export function getVehicleDetail(token:string,id:number){return request<{vehicle:Record<string,any>;expenses:Array<Record<string,any>>;expense_total?:number}>(`/api/vehicles/${id}`,token);}
+export function getVehicleProfile(token:string,id:number){return request<Record<string,any>>(`/api/vehicles/${id}/profile`,token);}
+export function saveVehicleProfileApi(token:string,id:number,body:Record<string,unknown>){return request<{ok:boolean}>(`/api/vehicles/${id}/profile`,token,{method:"PUT",body:JSON.stringify(body)});}
