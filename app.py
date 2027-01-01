@@ -642,7 +642,7 @@ class SyncPushBody(BaseModel):
 
 @app.post("/api/sync/push")
 def sync_push(body: SyncPushBody, user=Depends(current_user)):
-    allowed = {"vehicles", "expenses", "partner_transactions", "company_transactions"}
+    allowed = {"vehicles", "expenses", "partner_transactions", "company_transactions", "vehicle_profiles", "vehicle_insurance", "vehicle_inspections", "company_loans", "credit_cards", "card_expenses", "card_payments", "vehicle_photos"}
     results = []
     with db() as conn:
         for event in body.events:
@@ -707,6 +707,68 @@ def sync_push(body: SyncPushBody, user=Depends(current_user)):
                 """, (event.sync_id,p["partner_username"],p.get("partner",p["partner_username"]),p["direction"],
                       p["amount"],p.get("account","Kasa"),p["txn_date"],p.get("description",""))).fetchone()
                 rid = row["id"]
+            elif event.entity == "vehicle_profiles":
+                vr = conn.execute("SELECT id FROM vehicles WHERE sync_id=%s", (p.get("vehicle_sync_id"),)).fetchone()
+                if not vr: raise HTTPException(409, "Profilin bağlı olduğu araç bulunamadı.")
+                conn.execute("""INSERT INTO vehicle_profiles(vehicle_id,sync_id,damage_status,tramer_status,tramer_amount,mileage,inspection_date,insurance_date,bodywork_json,notes)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT(vehicle_id) DO UPDATE SET sync_id=EXCLUDED.sync_id,damage_status=EXCLUDED.damage_status,tramer_status=EXCLUDED.tramer_status,
+                    tramer_amount=EXCLUDED.tramer_amount,mileage=EXCLUDED.mileage,inspection_date=EXCLUDED.inspection_date,insurance_date=EXCLUDED.insurance_date,
+                    bodywork_json=EXCLUDED.bodywork_json,notes=EXCLUDED.notes""",
+                    (vr["id"],event.sync_id,p.get("damage_status","Satışa Hazır"),p.get("tramer_status","Hasar kaydı yok"),p.get("tramer_amount",0),
+                     p.get("mileage",0),p.get("inspection_date") or None,p.get("insurance_date") or None,
+                     psycopg.types.json.Jsonb(p.get("bodywork_json") or {}),p.get("notes","")))
+                rid = vr["id"]
+            elif event.entity in {"vehicle_insurance","vehicle_inspections"}:
+                vr = conn.execute("SELECT id FROM vehicles WHERE sync_id=%s", (p.get("vehicle_sync_id"),)).fetchone()
+                if not vr: raise HTTPException(409, "Araç bağımlılığı bulunamadı.")
+                if event.entity == "vehicle_insurance":
+                    row=conn.execute("""INSERT INTO vehicle_insurance(sync_id,vehicle_id,start_date,end_date,amount,payer)
+                        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,
+                        start_date=EXCLUDED.start_date,end_date=EXCLUDED.end_date,amount=EXCLUDED.amount,payer=EXCLUDED.payer RETURNING id""",
+                        (event.sync_id,vr["id"],p["start_date"],p["end_date"],p.get("amount",0),p.get("payer","ŞİRKET"))).fetchone()
+                else:
+                    row=conn.execute("""INSERT INTO vehicle_inspections(sync_id,vehicle_id,inspection_date,next_due_date,amount,payer,notes)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET vehicle_id=EXCLUDED.vehicle_id,
+                        inspection_date=EXCLUDED.inspection_date,next_due_date=EXCLUDED.next_due_date,amount=EXCLUDED.amount,
+                        payer=EXCLUDED.payer,notes=EXCLUDED.notes RETURNING id""",
+                        (event.sync_id,vr["id"],p["inspection_date"],p["next_due_date"],p.get("amount",0),p.get("payer","ŞİRKET"),p.get("notes",""))).fetchone()
+                rid=row["id"]
+            elif event.entity == "company_loans":
+                row=conn.execute("""INSERT INTO company_loans(sync_id,borrower_type,borrower,lender,principal,interest_rate,term_months,payment_frequency,first_payment_date,fees,purpose)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET borrower_type=EXCLUDED.borrower_type,
+                    borrower=EXCLUDED.borrower,lender=EXCLUDED.lender,principal=EXCLUDED.principal,interest_rate=EXCLUDED.interest_rate,
+                    term_months=EXCLUDED.term_months,payment_frequency=EXCLUDED.payment_frequency,first_payment_date=EXCLUDED.first_payment_date,
+                    fees=EXCLUDED.fees,purpose=EXCLUDED.purpose RETURNING id""",
+                    (event.sync_id,p["borrower_type"],p["borrower"],p["lender"],p["principal"],p.get("interest_rate",0),p.get("term_months",0),
+                     p.get("payment_frequency","Aylık"),p.get("first_payment_date") or None,p.get("fees",0),p.get("purpose",""))).fetchone()
+                rid=row["id"]
+            elif event.entity == "credit_cards":
+                row=conn.execute("""INSERT INTO credit_cards(sync_id,card_type,owner,bank,card_name,credit_limit,statement_day,due_day,active)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET card_type=EXCLUDED.card_type,owner=EXCLUDED.owner,
+                    bank=EXCLUDED.bank,card_name=EXCLUDED.card_name,credit_limit=EXCLUDED.credit_limit,statement_day=EXCLUDED.statement_day,
+                    due_day=EXCLUDED.due_day,active=EXCLUDED.active RETURNING id""",
+                    (event.sync_id,p["card_type"],p["owner"],p["bank"],p["card_name"],p.get("credit_limit",0),p.get("statement_day",1),
+                     p.get("due_day",10),p.get("active",True))).fetchone()
+                rid=row["id"]
+            elif event.entity in {"card_expenses","card_payments"}:
+                cr=conn.execute("SELECT id FROM credit_cards WHERE sync_id=%s",(p.get("card_sync_id"),)).fetchone()
+                if not cr: raise HTTPException(409,"Kart bağımlılığı bulunamadı; önce kart senkronize edilmeli.")
+                if event.entity=="card_expenses":
+                    row=conn.execute("""INSERT INTO card_expenses(sync_id,card_id,expense_type,expense_scope,amount,expense_date,description)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET card_id=EXCLUDED.card_id,
+                        expense_type=EXCLUDED.expense_type,expense_scope=EXCLUDED.expense_scope,amount=EXCLUDED.amount,
+                        expense_date=EXCLUDED.expense_date,description=EXCLUDED.description RETURNING id""",
+                        (event.sync_id,cr["id"],p["expense_type"],p["expense_scope"],p["amount"],p["expense_date"],p.get("description",""))).fetchone()
+                else:
+                    row=conn.execute("""INSERT INTO card_payments(sync_id,card_id,amount,payment_date,account,description)
+                        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(sync_id) DO UPDATE SET card_id=EXCLUDED.card_id,
+                        amount=EXCLUDED.amount,payment_date=EXCLUDED.payment_date,account=EXCLUDED.account,
+                        description=EXCLUDED.description RETURNING id""",
+                        (event.sync_id,cr["id"],p["amount"],p["payment_date"],p["account"],p.get("description",""))).fetchone()
+                rid=row["id"]
+            elif event.entity == "vehicle_photos":
+                raise HTTPException(501, "Fotoğraf aktarımı Storage entegrasyonu tamamlanınca etkinleştirilecek.")
             else:
                 row = conn.execute("""
                     INSERT INTO company_transactions(sync_id,direction,account,amount,txn_date,description,created_by,source_type)
