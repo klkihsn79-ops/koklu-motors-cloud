@@ -5,7 +5,8 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 function photoUrl(v){const p=(v.photos||[])[0];return p?"/api/public/vehicles/"+v.id+"/photos/"+encodeURIComponent(p.slot):""}
 function render(){
  let list=[...vehicles], brand=$("brandFilter").value, fuel=$("fuelFilter").value, q=$("searchFilter").value.trim().toLocaleLowerCase("tr-TR");
- const min=Number($("minPriceFilter").value||0),max=Number($("maxPriceFilter").value||0);if(min)list=list.filter(v=>Number(v.listing_price||0)>=min);if(max)list=list.filter(v=>Number(v.listing_price||0)<=max);\n if(brand)list=list.filter(v=>v.brand===brand);if(fuel)list=list.filter(v=>v.fuel_type===fuel);
+ const min=Number($("minPriceFilter").value||0),max=Number($("maxPriceFilter").value||0);if(min)list=list.filter(v=>Number(v.listing_price||0)>=min);if(max)list=list.filter(v=>Number(v.listing_price||0)<=max);
+ if(brand)list=list.filter(v=>v.brand===brand);if(fuel)list=list.filter(v=>v.fuel_type===fuel);
  if(q)list=list.filter(v=>[v.brand,v.model,v.trim,v.model_year,v.color].join(" ").toLocaleLowerCase("tr-TR").includes(q));
  const sort=$("sortFilter").value;if(sort==="priceAsc")list.sort((a,b)=>a.listing_price-b.listing_price);if(sort==="priceDesc")list.sort((a,b)=>b.listing_price-a.listing_price);if(sort==="yearDesc")list.sort((a,b)=>(b.model_year||0)-(a.model_year||0));
  $("stockCount").textContent=list.length+" araç listeleniyor";
