@@ -193,13 +193,5 @@ function normalizeBodywork(value){
   }
   return data&&typeof data==='object'?data:{notes:String(data||'')};
 }
-function normalizeBodywork(value){
-  let data=value;
-  if(typeof data==='string'){try{data=JSON.parse(data)}catch(_){return data?{notes:data}:{}}}
-  if(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).length===1&&typeof data.notes==='string'){
-    try{const parsed=JSON.parse(data.notes);if(parsed&&typeof parsed==='object')data=parsed}catch(_){}
-  }
-  return data&&typeof data==='object'?data:{notes:String(data||'')};
-}
-async function loadVehicleProfile(id){try{const p=await api('/api/vehicles/'+id+'/profile');$('profileDamage').value=p.damage_status||'Satışa Hazır';$('profileTramer').value=p.tramer_status||'Hasar kaydı yok';$('profileTramerAmount').value=p.tramer_amount||0;$('profileMileage').value=p.mileage||0;$('profileInspection').value=p.inspection_date||'';$('profileInsurance').value=p.insurance_date||'';const data=normalizeBodywork(p.bodywork_json);document.querySelectorAll('[data-body-part]').forEach(el=>{const key=el.dataset.bodyPart;el.value=data[key]??''});$('profileNotes').value=p.notes||data.notes||'';$('profileMsg').textContent=''}catch(e){$('profileMsg').textContent=e.message}}
+async function loadVehicleProfile(id){try{const p=await api('/api/vehicles/'+id+'/profile');$('profileDamage').value=p.damage_status||'Satışa Hazır';$('profileTramer').value=p.tramer_status||'Hasar kaydı yok';$('profileTramerAmount').value=p.tramer_amount||0;$('profileMileage').value=p.mileage||0;$('profileInspection').value=p.inspection_date||'';$('profileInsurance').value=p.insurance_date||'';const data=normalizeBodywork(p.bodywork_json);const normalized=Object.fromEntries(Object.entries(data).map(([k,v])=>[k.toLocaleLowerCase('tr-TR'),v]));document.querySelectorAll('[data-body-part]').forEach(el=>{const key=el.dataset.bodyPart;el.value=data[key]??normalized[key.toLocaleLowerCase('tr-TR')]??''});$('profileNotes').value=p.notes||data.notes||'';$('profileMsg').textContent=''}catch(e){$('profileMsg').textContent=e.message}}
 async function saveVehicleProfile(){if(!currentVehicleId)return;const bodywork={};document.querySelectorAll('[data-body-part]').forEach(el=>{if(el.value)bodywork[el.dataset.bodyPart]=el.value});let body={damage_status:$('profileDamage').value,tramer_status:$('profileTramer').value,tramer_amount:Number($('profileTramerAmount').value||0),mileage:Number($('profileMileage').value||0),inspection_date:$('profileInspection').value||null,insurance_date:$('profileInsurance').value||null,bodywork_json:bodywork,notes:$('profileNotes').value};try{await api('/api/vehicles/'+currentVehicleId+'/profile',{method:'PUT',body:JSON.stringify(body)});$('profileMsg').textContent='Ekspertiz bilgileri kaydedildi.'}catch(e){$('profileMsg').textContent=e.message}}
