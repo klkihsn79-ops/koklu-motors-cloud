@@ -144,6 +144,18 @@ class VehicleCreateBody(BaseModel):
     purchase_date: str
     notes: str = Field(default="", max_length=3000)
 
+class VehicleUpdateBody(BaseModel):
+    plate: str = Field(min_length=3, max_length=20)
+    brand: str = Field(min_length=1, max_length=80)
+    model: str = Field(min_length=1, max_length=100)
+    trim: str = Field(default="", max_length=100)
+    model_year: Optional[int] = Field(default=None, ge=1950, le=2100)
+    transmission: str = Field(default="", max_length=40)
+    color: str = Field(default="", max_length=50)
+    fuel_type: str = Field(default="", max_length=40)
+    purchase_date: str
+    notes: str = Field(default="", max_length=3000)
+
 class ListingPriceBody(BaseModel):
     listing_price: float = Field(ge=0, le=999999999)
 
@@ -351,6 +363,36 @@ def create_vehicle(body: VehicleCreateBody, user=Depends(current_user)):
             (user["username"], "Araç ekledi", psycopg.types.json.Jsonb(
                 {"vehicle_id": row["id"], "plate": plate})))
     return {"ok": True, "id": row["id"], "plate": plate}
+
+@app.put("/api/vehicles/{vehicle_id}")
+def update_vehicle(vehicle_id: int, body: VehicleUpdateBody, user=Depends(current_user)):
+    plate = body.plate.strip().upper().replace(" ", "")
+    if not plate:
+        raise HTTPException(400, "Plaka zorunludur.")
+    with db() as conn:
+        vehicle = conn.execute("SELECT * FROM vehicles WHERE id=%s FOR UPDATE", (vehicle_id,)).fetchone()
+        if not vehicle:
+            raise HTTPException(404, "Araç bulunamadı.")
+        try:
+            conn.execute("""UPDATE vehicles SET plate=%s,brand=%s,model=%s,trim=%s,model_year=%s,
+                transmission=%s,color=%s,fuel_type=%s,purchase_date=%s,notes=%s WHERE id=%s""",
+                (plate,body.brand.strip(),body.model.strip(),body.trim.strip(),body.model_year,
+                 body.transmission,body.color.strip(),body.fuel_type,body.purchase_date,body.notes.strip(),vehicle_id))
+        except psycopg.errors.UniqueViolation:
+            raise HTTPException(409, "Bu plaka başka bir araca ait.")
+        sync_id = vehicle["sync_id"] or str(uuid4())
+        conn.execute("UPDATE vehicles SET sync_id=%s WHERE id=%s", (sync_id,vehicle_id))
+        payload = {"plate":plate,"brand":body.brand.strip(),"model":body.model.strip(),"trim":body.trim.strip(),
+            "model_year":body.model_year,"transmission":body.transmission,"color":body.color.strip(),
+            "fuel_type":body.fuel_type,"purchase_price":float(vehicle["purchase_price"]),
+            "sale_price":float(vehicle["sale_price"]),"listing_price":float(vehicle["listing_price"]),
+            "purchase_date":body.purchase_date,"sale_date":vehicle["sale_date"].isoformat() if vehicle["sale_date"] else None,
+            "status":vehicle["status"],"buyer_info":vehicle["buyer_info"],"notes":body.notes.strip()}
+        conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'vehicles','upsert',%s,%s,%s)",
+            (str(uuid4()),sync_id,psycopg.types.json.Jsonb(payload),user["username"]))
+        conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
+            (user["username"],"Araç bilgilerini güncelledi",psycopg.types.json.Jsonb({"vehicle_id":vehicle_id,"plate":plate})))
+    return {"ok":True,"id":vehicle_id,"plate":plate}
 
 @app.patch("/api/vehicles/{vehicle_id}/sale")
 def sell_vehicle(vehicle_id: int, body: SaleBody, user=Depends(current_user)):
