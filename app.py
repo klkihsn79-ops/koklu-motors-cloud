@@ -176,8 +176,10 @@ def manager_only(user=Depends(current_user)):
     return user
 
 @app.get("/", response_class=HTMLResponse)
-def home():
-    with open("static/index.html", encoding="utf-8") as f:
+def home(request: Request):
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    page = "customer.html" if host in {"www.koklumotors.com", "koklumotors.com"} else "index.html"
+    with open(f"static/{page}", encoding="utf-8") as f:
         return f.read()
 
 @app.get("/api/health")
@@ -250,6 +252,21 @@ def public_vehicle_list():
                 ORDER BY CASE slot WHEN 'portrait' THEN 0 ELSE 1 END,slot
             """, (row["id"],)).fetchall()
     return rows
+
+@app.get("/api/public/vehicles/{vehicle_id}/photos/{slot}")
+def public_vehicle_photo(vehicle_id: int, slot: str):
+    with db() as conn:
+        row = conn.execute("""
+            SELECT p.storage_path,p.mime_type
+            FROM vehicle_photos p JOIN vehicles v ON v.id=p.vehicle_id
+            WHERE p.vehicle_id=%s AND p.slot=%s AND p.storage_path IS NOT NULL
+              AND v.is_published=TRUE AND v.status='Stokta'
+        """, (vehicle_id, slot)).fetchone()
+    if not row:
+        raise HTTPException(404, "Fotoğraf bulunamadı.")
+    content = _storage_request("GET", row["storage_path"])
+    return Response(content=content, media_type=row["mime_type"] or "application/octet-stream",
+                    headers={"Cache-Control":"public, max-age=300"})
 
 @app.get("/api/vehicles/{vehicle_id}")
 def get_vehicle_detail(vehicle_id: int, user=Depends(current_user)):
