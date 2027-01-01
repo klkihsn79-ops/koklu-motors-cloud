@@ -14,7 +14,9 @@
     "expo": "latest",
     "expo-secure-store": "latest",
     "react": "latest",
-    "react-native": "latest"
+    "react-native": "latest",
+    "expo-print": "latest",
+    "expo-sharing": "latest"
   },
   "devDependencies": {
     "@types/react": "latest",
