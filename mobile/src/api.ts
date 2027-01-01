@@ -33,7 +33,7 @@ export function addPartnerTransaction(token:string,body:{partner_username:string
 export function addCompanyTransaction(token:string,body:{direction:string;account:string;amount:number;txn_date:string;description:string}){return request<{ok:boolean;id:number}>("/api/accounting/company",token,{method:"POST",body:JSON.stringify(body)});}
 
 
-export type LoanRecord={id:number;borrower_type:string;borrower:string;lender:string;principal:number|string;interest_rate:number|string;term_months:number;payment_frequency:string;first_payment_date?:string;fees:number|string;purpose?:string};
+export type LoanRecord={id:number;borrower_type:string;borrower:string;lender:string;principal:number|string;interest_rate:number|string;total_interest?:number|string;total_repayment?:number|string;installment_amount?:number|string;term_months:number;payment_frequency:string;first_payment_date?:string;fees:number|string;purpose?:string};
 export type CardRecord={id:number;card_type:string;owner:string;bank:string;card_name:string;credit_limit:number|string;statement_day:number;due_day:number;spent:number|string;paid:number|string;active:boolean};
 export function getLoans(token:string){return request<LoanRecord[]>("/api/loans",token);}
 export function createLoan(token:string,body:Record<string,unknown>){return request<{ok:boolean;id:number}>("/api/loans",token,{method:"POST",body:JSON.stringify(body)});}
