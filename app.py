@@ -730,3 +730,11 @@ def sync_pull(after_id: int = 0, limit: int = 250, user=Depends(current_user)):
             FROM sync_events WHERE id>%s ORDER BY id LIMIT %s
         """, (after_id,limit)).fetchall()
     return {"events":rows,"next_cursor":rows[-1]["id"] if rows else after_id}
+
+# Extend stable sync identities to every remaining business table.
+@app.on_event("startup")
+def init_extended_sync_schema():
+    with db() as conn:
+        for table in ["vehicle_profiles","vehicle_photos","vehicle_insurance","vehicle_inspections","company_loans","credit_cards","card_expenses","card_payments"]:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS sync_id TEXT")
+            conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS ux_{table}_sync_id ON {table}(sync_id)")
