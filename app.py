@@ -266,7 +266,17 @@ def update_listing_price(vehicle_id: int, body: ListingPriceBody, user=Depends(c
         if not row:
             raise HTTPException(404, "Araç bulunamadı.")
         old = float(row["listing_price"])
-        conn.execute("UPDATE vehicles SET listing_price=%s WHERE id=%s", (body.listing_price, vehicle_id))
+        sync_row = conn.execute("SELECT * FROM vehicles WHERE id=%s FOR UPDATE",(vehicle_id,)).fetchone()
+        sync_id = sync_row["sync_id"] or str(uuid4())
+        conn.execute("UPDATE vehicles SET listing_price=%s,sync_id=%s WHERE id=%s", (body.listing_price,sync_id,vehicle_id))
+        sync_payload={"plate":sync_row["plate"],"brand":sync_row["brand"],"model":sync_row["model"],"trim":sync_row["trim"],
+            "model_year":sync_row["model_year"],"transmission":sync_row["transmission"],"color":sync_row["color"],
+            "fuel_type":sync_row["fuel_type"],"purchase_price":float(sync_row["purchase_price"]),"sale_price":float(sync_row["sale_price"]),
+            "listing_price":body.listing_price,"purchase_date":sync_row["purchase_date"].isoformat() if sync_row["purchase_date"] else None,
+            "sale_date":sync_row["sale_date"].isoformat() if sync_row["sale_date"] else None,"status":sync_row["status"],
+            "buyer_info":sync_row["buyer_info"],"notes":sync_row["notes"]}
+        conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'vehicles','upsert',%s,%s,%s)",
+            (str(uuid4()),sync_id,psycopg.types.json.Jsonb(sync_payload),user["username"]))
         conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
             (user["username"], "İlan fiyatı değişti",
              psycopg.types.json.Jsonb({"vehicle_id": vehicle_id, "old": old, "new": body.listing_price})))
