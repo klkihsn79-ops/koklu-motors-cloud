@@ -2,6 +2,7 @@ export type User = { username: string; display_name: string; role: "manager" | "
 export type LoginResponse = { token: string; user: User };
 export type DashboardResponse = { stock_count: number; stock_purchase_total?: number; expense_total?: number; vehicles?: Array<Record<string, unknown>>; role: string };
 export type Vehicle = { id: number; plate: string; brand: string; model: string; trim?: string; model_year?: number; status: string; listing_price?: number; purchase_price?: number };
+declare const process: { env: { EXPO_PUBLIC_API_BASE_URL?: string } };
 const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL ?? "https://koklu-motors-cloud.onrender.com").replace(/\/$/, "");
 async function request<T>(path: string, token?: string, init: RequestInit = {}): Promise<T> {
  const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers: { Accept:"application/json", ...(init.body?{"Content-Type":"application/json"}:{}), ...(token?{Authorization:`Bearer ${token}`}:{}), ...init.headers } });
