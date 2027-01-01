@@ -132,8 +132,8 @@ export default function App() {
         <Text style={styles.greeting}>Hoş geldin, {user?.display_name || "Kullanıcı"}</Text>
         {!!error && <Text style={styles.error}>{error}</Text>}
         <View style={styles.statCard}><Text style={styles.statLabel}>Stoktaki araç</Text><Text style={styles.statValue}>{dashboard?.stock_count ?? "—"}</Text><Text style={styles.statHint}>Güncel stok adedi</Text></View>
-        <View style={styles.statCard}><Text style={styles.statLabel}>Stok alış toplamı</Text><Text style={styles.statValue}>{dashboard ? money(dashboard.stock_purchase_total) : "—"}</Text></View>
-        <View style={styles.statCard}><Text style={styles.statLabel}>Toplam masraf</Text><Text style={styles.statValue}>{dashboard ? money(dashboard.expense_total) : "—"}</Text></View>
+        {user?.role === "manager" && <><View style={styles.statCard}><Text style={styles.statLabel}>Stok alış toplamı</Text><Text style={styles.statValue}>{dashboard ? money(dashboard.stock_purchase_total) : "—"}</Text></View>
+        <View style={styles.statCard}><Text style={styles.statLabel}>Toplam masraf</Text><Text style={styles.statValue}>{dashboard ? money(dashboard.expense_total) : "—"}</Text></View></>}
         <Pressable style={styles.primaryButton} onPress={refresh} disabled={busy}>
           {busy ? <ActivityIndicator color={theme.colors.background} /> : <Text style={styles.primaryText}>Bilgileri Yenile</Text>}
         </Pressable>
