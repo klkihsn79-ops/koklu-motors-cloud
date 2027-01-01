@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
-import { addCardExpense, addCardPayment, addCompanyTransaction, addPartnerTransaction, createCard, createExpense, createLoan, createVehicle, getCardActivity, createInsurance, createInspection, getInsurance, getInspections, getCards, getCompanyLedger, getDashboard, getLoans, getPartnerLedger, getPartnerLedgers, getVehicles, login, sellVehicle, type CardRecord, type CardActivityResponse, type CompanyLedgerResponse, type DashboardResponse, type InsuranceRecord, type InspectionRecord, type LedgerTransaction, type LoanRecord, type PartnerLedgerSummary, type User, type Vehicle } from "./src/api";
+import { addCardExpense, addCardPayment, addCompanyTransaction, addPartnerTransaction, createCard, createExpense, createLoan, createVehicle, getCardActivity, createInsurance, createInspection, getInsurance, getInspections, getCards, getCompanyLedger, getDashboard, getLoans, getPartnerLedger, getPartnerLedgers, getVehicles, login, sellVehicle, type CardRecord, type CardActivityResponse, type CompanyLedgerResponse, type DashboardResponse, type InsuranceRecord, type InspectionRecord, type LedgerTransaction, type LoanRecord, type PartnerLedgerSummary, type User, type Vehicle, getVehicleDetail, getVehicleProfile, saveVehicleProfileApi } from "./src/api";
 import { theme } from "./src/theme";
 const TOKEN_KEY="koklu_motors_access_token";
 const money=(v:number)=>new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY",maximumFractionDigits:0}).format(v||0);
-type Page="home"|"vehicles"|"vehicleDetail"|"newVehicle"|"expense"|"sale"|"accounting"|"accountingAdd"|"loans"|"loanAdd"|"cards"|"cardAdd"|"cardActivityAdd"|"insurance"|"inspection";
+type Page="home"|"vehicles"|"cardActivity"|"vehicleDetail"|"newVehicle"|"expense"|"sale"|"accounting"|"accountingAdd"|"loans"|"loanAdd"|"cards"|"cardAdd"|"cardActivityAdd"|"insurance"|"inspection";
 export default function App(){
  const [token,setToken]=useState<string|null>(null),[user,setUser]=useState<User|null>(null),[dashboard,setDashboard]=useState<DashboardResponse|null>(null);
  const [username,setUsername]=useState(""),[password,setPassword]=useState(""),[busy,setBusy]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState(""),[page,setPage]=useState<Page>("home"),[vehicles,setVehicles]=useState<Vehicle[]>([]);
