@@ -320,6 +320,17 @@ def add_expense(body: ExpenseBody, user=Depends(current_user)):
                 "amount":body.amount,"account":"Kasa","txn_date":body.expense_date,"description":partner_description}
             conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'partner_transactions','upsert',%s,%s,%s)",
                 (str(uuid4()),partner_sync_id,psycopg.types.json.Jsonb(partner_payload),user["username"]))
+        else:
+            company_sync_id=str(uuid4())
+            company_account={"NAKİT":"Kasa","NAKIT":"Kasa","HESAPTAN":"Banka","KREDİ KARTINDAN":"Kredi Kartı"}.get(body.payment_method.upper(),"Kasa")
+            company_description=f"Masraf: {body.expense_type.strip()} - {body.description}"
+            conn.execute("""INSERT INTO company_transactions(sync_id,direction,account,amount,txn_date,description,created_by,source_type,source_id)
+                VALUES (%s,'Çıkış',%s,%s,%s,%s,%s,'expense',%s)""",
+                (company_sync_id,company_account,body.amount,body.expense_date,company_description,user["username"],row["id"]))
+            company_payload={"direction":"Çıkış","account":company_account,"amount":body.amount,
+                "txn_date":body.expense_date,"description":company_description}
+            conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'company_transactions','upsert',%s,%s,%s)",
+                (str(uuid4()),company_sync_id,psycopg.types.json.Jsonb(company_payload),user["username"]))
         conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
             (user["username"], "Masraf ekledi", psycopg.types.json.Jsonb(
                 {"expense_id": row["id"], "vehicle_id": body.vehicle_id, "amount": body.amount, "payer": payer})))
