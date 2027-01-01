@@ -1,177 +1,40 @@
 import React, { useEffect, useState } from "react";
-import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, SafeAreaView,
-  ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
-} from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
-import { getDashboard, login, type DashboardResponse, type User } from "./src/api";
+import { createExpense, createVehicle, getDashboard, getVehicles, login, type DashboardResponse, type User, type Vehicle } from "./src/api";
 import { theme } from "./src/theme";
-
-const TOKEN_KEY = "koklu_motors_access_token";
-const money = (value: number) =>
-  new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(value || 0);
-
-export default function App() {
-  const [token, setToken] = useState<string | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
-
-  const loadDashboard = async (accessToken: string) => {
-    const result = await getDashboard(accessToken);
-    setDashboard(result);
-  };
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const saved = await SecureStore.getItemAsync(TOKEN_KEY);
-        if (saved) {
-          setToken(saved);
-          await loadDashboard(saved);
-          const storedUser = await SecureStore.getItemAsync("koklu_motors_user");
-          if (storedUser) setUser(JSON.parse(storedUser) as User);
-        }
-      } catch {
-        await SecureStore.deleteItemAsync(TOKEN_KEY);
-        await SecureStore.deleteItemAsync("koklu_motors_user");
-        setToken(null);
-      } finally {
-        setBusy(false);
-      }
-    })();
-  }, []);
-
-  const handleLogin = async () => {
-    setError("");
-    if (!username.trim() || !password) {
-      setError("Kullanıcı adı ve şifreyi girin.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await login(username, password);
-      await SecureStore.setItemAsync(TOKEN_KEY, result.token);
-      await SecureStore.setItemAsync("koklu_motors_user", JSON.stringify(result.user));
-      setToken(result.token);
-      setUser(result.user);
-      setPassword("");
-      await loadDashboard(result.token);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Giriş yapılamadı.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleLogout = async () => {
-    await SecureStore.deleteItemAsync(TOKEN_KEY);
-    await SecureStore.deleteItemAsync("koklu_motors_user");
-    setToken(null);
-    setUser(null);
-    setDashboard(null);
-    setPassword("");
-    setError("");
-  };
-
-  const refresh = async () => {
-    if (!token) return;
-    setBusy(true);
-    setError("");
-    try {
-      await loadDashboard(token);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Bilgiler yenilenemedi.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (busy && !token) {
-    return <SafeAreaView style={styles.center}><StatusBar barStyle="light-content" /><ActivityIndicator color={theme.colors.gold} size="large" /></SafeAreaView>;
-  }
-
-  if (!token) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <StatusBar barStyle="light-content" />
-        <KeyboardAvoidingView style={styles.loginWrap} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-          <View style={styles.brandMark}><Text style={styles.brandK}>K</Text></View>
-          <Text style={styles.brand}>KÖKLÜ MOTORS</Text>
-          <Text style={styles.brandSub}>GALERİ YÖNETİM SİSTEMİ</Text>
-          <View style={styles.loginCard}>
-            <Text style={styles.heading}>Hoş Geldiniz</Text>
-            <Text style={styles.muted}>Hesabınızla güvenli giriş yapın.</Text>
-            <Text style={styles.label}>Kullanıcı adı</Text>
-            <TextInput value={username} onChangeText={setUsername} autoCapitalize="characters" autoCorrect={false} placeholder="Kullanıcı adınız" placeholderTextColor={theme.colors.muted} style={styles.input} />
-            <Text style={styles.label}>Şifre</Text>
-            <TextInput value={password} onChangeText={setPassword} secureTextEntry placeholder="Şifreniz" placeholderTextColor={theme.colors.muted} style={styles.input} onSubmitEditing={handleLogin} />
-            {!!error && <Text style={styles.error}>{error}</Text>}
-            <Pressable style={styles.primaryButton} onPress={handleLogin} disabled={busy}>
-              {busy ? <ActivityIndicator color={theme.colors.background} /> : <Text style={styles.primaryText}>GİRİŞ YAP</Text>}
-            </Pressable>
-          </View>
-          <Text style={styles.footer}>KALİTE · GÜVEN · MEMNUNİYET</Text>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    );
-  }
-
-  return (
-    <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="light-content" />
-      <ScrollView contentContainerStyle={styles.dashboardWrap}>
-        <View style={styles.topbar}>
-          <View><Text style={styles.brandSmall}>KÖKLÜ MOTORS</Text><Text style={styles.muted}>Bulut Yönetim</Text></View>
-          <Pressable onPress={handleLogout} style={styles.logout}><Text style={styles.logoutText}>Çıkış</Text></Pressable>
-        </View>
-        <Text style={styles.dashboardTitle}>Genel Bakış</Text>
-        <Text style={styles.greeting}>Hoş geldin, {user?.display_name || "Kullanıcı"}</Text>
-        {!!error && <Text style={styles.error}>{error}</Text>}
-        <View style={styles.statCard}><Text style={styles.statLabel}>Stoktaki araç</Text><Text style={styles.statValue}>{dashboard?.stock_count ?? "—"}</Text><Text style={styles.statHint}>Güncel stok adedi</Text></View>
-        {user?.role === "manager" && <><View style={styles.statCard}><Text style={styles.statLabel}>Stok alış toplamı</Text><Text style={styles.statValue}>{dashboard ? money(dashboard.stock_purchase_total) : "—"}</Text></View>
-        <View style={styles.statCard}><Text style={styles.statLabel}>Toplam masraf</Text><Text style={styles.statValue}>{dashboard ? money(dashboard.expense_total) : "—"}</Text></View></>}
-        <Pressable style={styles.primaryButton} onPress={refresh} disabled={busy}>
-          {busy ? <ActivityIndicator color={theme.colors.background} /> : <Text style={styles.primaryText}>Bilgileri Yenile</Text>}
-        </Pressable>
-        <View style={styles.note}><Text style={styles.noteTitle}>Mobil uygulama – ilk sürüm</Text><Text style={styles.noteText}>Güvenli giriş ve genel bakış bağlantısı hazır. Araç, muhasebe ve diğer modüller mevcut API yetkileri doğrulanarak sırayla eklenecek.</Text></View>
-      </ScrollView>
-    </SafeAreaView>
-  );
+const TOKEN_KEY="koklu_motors_access_token";
+const money=(v:number)=>new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY",maximumFractionDigits:0}).format(v||0);
+type Page="home"|"vehicles"|"newVehicle"|"expense";
+export default function App(){
+ const [token,setToken]=useState<string|null>(null),[user,setUser]=useState<User|null>(null),[dashboard,setDashboard]=useState<DashboardResponse|null>(null);
+ const [username,setUsername]=useState(""),[password,setPassword]=useState(""),[busy,setBusy]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState(""),[page,setPage]=useState<Page>("home"),[vehicles,setVehicles]=useState<Vehicle[]>([]);
+ const [plate,setPlate]=useState(""),[brand,setBrand]=useState(""),[model,setModel]=useState(""),[year,setYear]=useState(""),[purchase,setPurchase]=useState(""),[listing,setListing]=useState(""),[purchaseDate,setPurchaseDate]=useState(new Date().toLocaleDateString("en-CA"));
+ const [expenseType,setExpenseType]=useState("YEDEK PARÇA"),[amount,setAmount]=useState(""),[payer,setPayer]=useState("ŞİRKET"),[method,setMethod]=useState("NAKİT"),[expenseDate,setExpenseDate]=useState(new Date().toLocaleDateString("en-CA")),[expenseVehicle,setExpenseVehicle]=useState<number|null>(null);
+ const load=async(t:string)=>{setDashboard(await getDashboard(t));};
+ useEffect(()=>{(async()=>{try{const saved=await SecureStore.getItemAsync(TOKEN_KEY);if(saved){setToken(saved);await load(saved);const u=await SecureStore.getItemAsync("koklu_motors_user");if(u)setUser(JSON.parse(u));}}catch(e){setError(e instanceof Error?e.message:"Bağlantı kurulamadı.");}finally{setBusy(false);}})();},[]);
+ const signIn=async()=>{setError("");setBusy(true);try{const r=await login(username,password);await SecureStore.setItemAsync(TOKEN_KEY,r.token);await SecureStore.setItemAsync("koklu_motors_user",JSON.stringify(r.user));setToken(r.token);setUser(r.user);setPassword("");await load(r.token);}catch(e){setError(e instanceof Error?e.message:"Giriş yapılamadı.");}finally{setBusy(false);}};
+ const logout=async()=>{await SecureStore.deleteItemAsync(TOKEN_KEY);await SecureStore.deleteItemAsync("koklu_motors_user");setToken(null);setUser(null);setDashboard(null);setPage("home");};
+ const openVehicles=async()=>{if(!token)return;setBusy(true);setError("");try{setVehicles(await getVehicles(token));setPage("vehicles");}catch(e){setError(e instanceof Error?e.message:"Araçlar yüklenemedi.");}finally{setBusy(false);}};
+ const saveVehicle=async()=>{if(!token)return;setError("");if(!plate.trim()||!brand.trim()||!model.trim()||!purchaseDate){setError("Plaka, marka, model ve alış tarihi zorunludur.");return;}setBusy(true);try{await createVehicle(token,{plate,brand,model,trim:"",model_year:year?Number(year):null,transmission:"",color:"",fuel_type:"",purchase_price:Number(purchase.replace(/[^0-9,]/g,"").replace(",","."))||0,listing_price:Number(listing.replace(/[^0-9,]/g,"").replace(",","."))||0,purchase_date:purchaseDate,notes:""});setNotice("Araç başarıyla kaydedildi.");setPlate("");setBrand("");setModel("");setYear("");setPurchase("");setListing("");await load(token);setPage("home");}catch(e){setError(e instanceof Error?e.message:"Araç kaydedilemedi.");}finally{setBusy(false);}};
+ const saveExpense=async()=>{if(!token)return;setError("");const n=Number(amount.replace(/[^0-9,]/g,"").replace(",","."));if(!expenseType||!n||!expenseDate){setError("Masraf türü, tutar ve tarih zorunludur.");return;}setBusy(true);try{await createExpense(token,{vehicle_id:expenseVehicle,expense_type:expenseType,amount:n,payer,payment_method:method,expense_date:expenseDate,description:"Mobil uygulamadan eklendi"});setNotice("Masraf başarıyla kaydedildi.");setAmount("");await load(token);setPage("home");}catch(e){setError(e instanceof Error?e.message:"Masraf kaydedilemedi.");}finally{setBusy(false);}};
+ const field=(label:string,value:string,set:(v:string)=>void,placeholder:string,keyboard:"default"|"numeric"="default")=><View style={s.field}><Text style={s.label}>{label}</Text><TextInput value={value} onChangeText={set} placeholder={placeholder} placeholderTextColor={theme.colors.muted} keyboardType={keyboard} style={s.input}/></View>;
+ const action=(label:string,sub:string,icon:string,fn:()=>void)=><Pressable style={s.action} onPress={fn}><Text style={s.actionIcon}>{icon}</Text><View style={{flex:1}}><Text style={s.actionTitle}>{label}</Text><Text style={s.actionSub}>{sub}</Text></View><Text style={s.arrow}>›</Text></Pressable>;
+ const pill=(label:string,selected:boolean,fn:()=>void)=><Pressable onPress={fn} style={[s.pill,selected&&s.pillActive]}><Text style={[s.pillText,selected&&s.pillTextActive]}>{label}</Text></Pressable>;
+ if(busy&&!token)return <SafeAreaView style={s.center}><StatusBar barStyle="light-content"/><ActivityIndicator color={theme.colors.gold} size="large"/></SafeAreaView>;
+ if(!token)return <SafeAreaView style={s.safe}><StatusBar barStyle="light-content"/><KeyboardAvoidingView style={s.login} behavior={Platform.OS==="ios"?"padding":undefined}><Text style={s.brand}>KÖKLÜ MOTORS</Text><Text style={s.brandSub}>MOBİL YÖNETİM</Text><View style={s.card}><Text style={s.title}>Hoş Geldiniz</Text>{field("Kullanıcı adı",username,setUsername,"Kullanıcı adınız")}{field("Şifre",password,setPassword,"Şifreniz")}<TextInput value={password} onChangeText={setPassword} secureTextEntry style={{display:"none"}}/>{!!error&&<Text style={s.error}>{error}</Text>}<Pressable style={s.primary} onPress={signIn}><Text style={s.primaryText}>GİRİŞ YAP</Text></Pressable></View></KeyboardAvoidingView></SafeAreaView>;
+ return <SafeAreaView style={s.safe}><StatusBar barStyle="light-content"/><ScrollView contentContainerStyle={s.wrap}>
+ <View style={s.top}><View><Text style={s.brandSmall}>KÖKLÜ MOTORS</Text><Text style={s.muted}>{user?.display_name||"Kullanıcı"}</Text></View><Pressable onPress={logout} style={s.logout}><Text style={s.logoutText}>Çıkış</Text></Pressable></View>
+ {page==="home"&&<><Text style={s.pageTitle}>İşlem Merkezi</Text><Text style={s.muted}>Ne yapmak istiyorsun?</Text><View style={s.stat}><Text style={s.statLabel}>Stoktaki araç</Text><Text style={s.statValue}>{dashboard?.stock_count??"—"}</Text></View>{user?.role==="manager"&&<View style={s.stat}><Text style={s.statLabel}>Stok alış toplamı</Text><Text style={s.statValue}>{dashboard?money(dashboard.stock_purchase_total||0):"—"}</Text></View>}
+ {action("Araçları Görüntüle","Stoktaki araçları aç","🚘",openVehicles)}
+ {user?.role==="manager"&&action("Yeni Araç Ekle","Kısa form ile araç kaydet","＋",()=>{setError("");setPage("newVehicle");})}
+ {action("Masraf Ekle","Araç veya galeri masrafı gir","₺",()=>{setError("");setPage("expense");})}
+ {user?.role==="manager"&&action("Muhasebe","Muhasebe işlemleri","▤",()=>setNotice("Muhasebe ekranını sonraki aşamada ekleyeceğiz."))}
+ <Pressable style={s.refresh} onPress={async()=>{if(token){setBusy(true);try{await load(token);setNotice("Bilgiler yenilendi.");}catch(e){setError(e instanceof Error?e.message:"Yenilenemedi.");}finally{setBusy(false);}}}}><Text style={s.refreshText}>BİLGİLERİ YENİLE</Text></Pressable></>}
+ {page==="vehicles"&&<><Pressable onPress={()=>setPage("home")}><Text style={s.back}>‹ Ana ekrana dön</Text></Pressable><Text style={s.pageTitle}>Araçlar</Text>{vehicles.map(v=><View key={v.id} style={s.vehicle}><Text style={s.vehiclePlate}>{v.plate}</Text><Text style={s.vehicleName}>{v.brand} {v.model} {v.model_year||""}</Text><Text style={s.muted}>{v.status}</Text>{user?.role==="manager"&&<Text style={s.price}>{money(Number(v.purchase_price||0))}</Text>}</View>)}{vehicles.length===0&&<Text style={s.muted}>Kayıtlı araç bulunamadı.</Text>}</>}
+ {page==="newVehicle"&&<><Pressable onPress={()=>setPage("home")}><Text style={s.back}>‹ Ana ekrana dön</Text></Pressable><Text style={s.pageTitle}>Yeni Araç</Text>{field("Plaka",plate,setPlate,"46 ABC 123")}{field("Marka",brand,setBrand,"BMW")}{field("Model",model,setModel,"320i")}{field("Model yılı",year,setYear,"2022","numeric")}{field("Alış fiyatı (TL)",purchase,setPurchase,"Örn. 1250000","numeric")}{field("İlan fiyatı (TL)",listing,setListing,"Örn. 1350000","numeric")}{field("Alış tarihi (YYYY-MM-DD)",purchaseDate,setPurchaseDate,"2027-01-01")}<Text style={s.hint}>Diğer teknik bilgiler daha sonra araç detayından tamamlanabilir.</Text><Pressable style={s.primary} onPress={saveVehicle} disabled={busy}><Text style={s.primaryText}>{busy?"KAYDEDİLİYOR…":"ARACI KAYDET"}</Text></Pressable></>}
+ {page==="expense"&&<><Pressable onPress={()=>setPage("home")}><Text style={s.back}>‹ Ana ekrana dön</Text></Pressable><Text style={s.pageTitle}>Masraf Ekle</Text><Text style={s.label}>Masraf türü</Text><View style={s.pills}>{["YEDEK PARÇA","NOTER","DOSYA MASRAFI","NAKLİYE","MUAYENE","SİGORTA","DİĞER"].map(x=>pill(x,expenseType===x,()=>setExpenseType(x)))}</View>{field("Tutar (TL)",amount,setAmount,"Örn. 2500","numeric")}{field("Tarih (YYYY-MM-DD)",expenseDate,setExpenseDate,"2027-01-01")}<Text style={s.label}>Ödemeyi yapan</Text><View style={s.pills}>{["ŞİRKET","IHSAN","ERKAN","AKAY"].map(x=>pill(x,payer===x,()=>setPayer(x)))}</View><Text style={s.label}>Ödeme yöntemi</Text><View style={s.pills}>{["NAKİT","HESAPTAN","KREDİ KARTINDAN"].map(x=>pill(x,method===x,()=>setMethod(x)))}</View><Text style={s.label}>Araç bağlantısı</Text><View style={s.pills}><Pressable style={[s.pill,expenseVehicle===null&&s.pillActive]} onPress={()=>setExpenseVehicle(null)}><Text style={[s.pillText,expenseVehicle===null&&s.pillTextActive]}>Galeri geneli</Text></Pressable>{vehicles.map(v=><Pressable key={v.id} style={[s.pill,expenseVehicle===v.id&&s.pillActive]} onPress={()=>setExpenseVehicle(v.id)}><Text style={[s.pillText,expenseVehicle===v.id&&s.pillTextActive]}>{v.plate}</Text></Pressable>)}</View><Pressable style={s.primary} onPress={saveExpense} disabled={busy}><Text style={s.primaryText}>{busy?"KAYDEDİLİYOR…":"MASRAFI KAYDET"}</Text></Pressable></>}
+ {!!error&&<Text style={s.error}>{error}</Text>}{!!notice&&<Text style={s.notice}>{notice}</Text>}
+ </ScrollView></SafeAreaView>;
 }
-
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: theme.colors.background },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.background },
-  loginWrap: { flex: 1, justifyContent: "center", paddingHorizontal: 24 },
-  brandMark: { width: 62, height: 62, borderRadius: 18, borderWidth: 1, borderColor: theme.colors.gold, alignSelf: "center", alignItems: "center", justifyContent: "center", marginBottom: 14 },
-  brandK: { color: theme.colors.gold, fontSize: 38, fontWeight: "300" },
-  brand: { color: theme.colors.text, fontSize: 23, fontWeight: "800", letterSpacing: 3, textAlign: "center" },
-  brandSub: { color: theme.colors.gold, fontSize: 10, letterSpacing: 2, textAlign: "center", marginTop: 8, marginBottom: 34 },
-  loginCard: { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 20, padding: 22 },
-  heading: { color: theme.colors.text, fontSize: 24, fontWeight: "700" },
-  muted: { color: theme.colors.muted, fontSize: 13, marginTop: 5 },
-  label: { color: theme.colors.text, fontSize: 13, fontWeight: "600", marginTop: 20, marginBottom: 8 },
-  input: { backgroundColor: theme.colors.surfaceRaised, color: theme.colors.text, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 11, paddingHorizontal: 14, paddingVertical: 13, fontSize: 15 },
-  primaryButton: { backgroundColor: theme.colors.gold, borderRadius: 12, minHeight: 48, alignItems: "center", justifyContent: "center", paddingHorizontal: 18, marginTop: 22 },
-  primaryText: { color: theme.colors.background, fontWeight: "800", letterSpacing: 1 },
-  error: { color: theme.colors.danger, marginTop: 12, fontSize: 13 },
-  footer: { color: theme.colors.muted, textAlign: "center", letterSpacing: 2, fontSize: 10, marginTop: 32 },
-  dashboardWrap: { padding: 22, paddingBottom: 40 },
-  topbar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 28 },
-  brandSmall: { color: theme.colors.gold, fontSize: 16, fontWeight: "800", letterSpacing: 2 },
-  logout: { borderWidth: 1, borderColor: theme.colors.border, borderRadius: 10, paddingHorizontal: 15, paddingVertical: 9 },
-  logoutText: { color: theme.colors.text, fontWeight: "600" },
-  dashboardTitle: { color: theme.colors.text, fontSize: 30, fontWeight: "800" },
-  greeting: { color: theme.colors.muted, marginTop: 6, marginBottom: 22 },
-  statCard: { backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 17, padding: 19, marginBottom: 13 },
-  statLabel: { color: theme.colors.muted, fontSize: 13 },
-  statValue: { color: theme.colors.goldLight, fontSize: 25, fontWeight: "800", marginTop: 8 },
-  statHint: { color: theme.colors.muted, fontSize: 11, marginTop: 5 },
-  note: { borderLeftWidth: 3, borderLeftColor: theme.colors.gold, backgroundColor: theme.colors.surface, padding: 15, borderRadius: 10, marginTop: 22 },
-  noteTitle: { color: theme.colors.text, fontWeight: "700", marginBottom: 6 },
-  noteText: { color: theme.colors.muted, lineHeight: 20, fontSize: 12 },
-});
+const s=StyleSheet.create({safe:{flex:1,backgroundColor:theme.colors.background},center:{flex:1,alignItems:"center",justifyContent:"center",backgroundColor:theme.colors.background},login:{flex:1,justifyContent:"center",padding:24},brand:{color:theme.colors.text,fontSize:25,fontWeight:"900",letterSpacing:3,textAlign:"center"},brandSub:{color:theme.colors.gold,textAlign:"center,marginTop:8,marginBottom:30},card:{backgroundColor:theme.colors.surface,borderWidth:1,borderColor:theme.colors.border,borderRadius:20,padding:20},title:{color:theme.colors.text,fontSize:24,fontWeight:"800",marginBottom:12},wrap:{padding:20,paddingBottom:50},top:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:25},brandSmall:{color:theme.colors.gold,fontSize:16,fontWeight:"900",letterSpacing:2},muted:{color:theme.colors.muted,marginTop:4,fontSize:13},logout:{borderWidth:1,borderColor:theme.colors.border,borderRadius:10,padding:10},logoutText:{color:theme.colors.text},pageTitle:{color:theme.colors.text,fontSize:29,fontWeight:"900",marginBottom:7},stat:{backgroundColor:theme.colors.surface,borderWidth:1,borderColor:theme.colors.border,borderRadius:16,padding:17,marginTop:15},statLabel:{color:theme.colors.muted},statValue:{color:theme.colors.goldLight,fontSize:25,fontWeight:"900",marginTop:5},action:{flexDirection:"row",alignItems:"center",backgroundColor:theme.colors.surface,borderWidth:1,borderColor:theme.colors.border,borderRadius:16,padding:18,marginTop:12,minHeight:82},actionIcon:{fontSize:27,color:theme.colors.gold,width:46},actionTitle:{color:theme.colors.text,fontSize:17,fontWeight:"800"},actionSub:{color:theme.colors.muted,fontSize:12,marginTop:4},arrow:{color:theme.colors.gold,fontSize:30},refresh:{alignItems:"center",padding:16,marginTop:15},refreshText:{color:theme.colors.gold,fontWeight:"800",letterSpacing:1},back:{color:theme.colors.gold,fontSize:15,marginBottom:18},vehicle:{backgroundColor:theme.colors.surface,borderWidth:1,borderColor:theme.colors.border,borderRadius:15,padding:16,marginTop:12},vehiclePlate:{color:theme.colors.gold,fontSize:20,fontWeight:"900"},vehicleName:{color:theme.colors.text,fontSize:16,fontWeight:"700",marginTop:5},price:{color:theme.colors.goldLight,marginTop:7,fontWeight:"700"},field:{marginTop:15},label:{color:theme.colors.text,fontSize:13,fontWeight:"700",marginBottom:7,marginTop:12},input:{backgroundColor:theme.colors.surface,borderColor:theme.colors.border,borderWidth:1,borderRadius:12,padding:15,color:theme.colors.text,fontSize:16},primary:{backgroundColor:theme.colors.gold,borderRadius:13,minHeight:54,alignItems:"center",justifyContent:"center",marginTop:22},primaryText:{color:theme.colors.background,fontWeight:"900",letterSpacing:1},error:{color:theme.colors.danger,marginTop:14},notice:{color:theme.colors.goldLight,marginTop:14},hint:{color:theme.colors.muted,fontSize:12,marginTop:12,lineHeight:18},pills:{flexDirection:"row",flexWrap:"wrap",gap:8,marginTop:5},pill:{borderWidth:1,borderColor:theme.colors.border,borderRadius:20,paddingHorizontal:12,paddingVertical:10,backgroundColor:theme.colors.surface},pillActive:{backgroundColor:theme.colors.gold,borderColor:theme.colors.gold},pillText:{color:theme.colors.text,fontSize:12,fontWeight:"700"},pillTextActive:{color:theme.colors.background}});
