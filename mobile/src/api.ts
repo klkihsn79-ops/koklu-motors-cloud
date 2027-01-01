@@ -50,3 +50,6 @@ export function getInsurance(token:string){return request<InsuranceRecord[]>("/a
 export function createInsurance(token:string,body:Record<string,unknown>){return request<{ok:boolean;id:number}>("/api/insurance",token,{method:"POST",body:JSON.stringify(body)});}
 export function getInspections(token:string){return request<InspectionRecord[]>("/api/inspections",token);}
 export function createInspection(token:string,body:Record<string,unknown>){return request<{ok:boolean;id:number}>("/api/inspections",token,{method:"POST",body:JSON.stringify(body)});}
+
+export type CardActivityResponse={expenses:Array<{id:number;expense_type:string;expense_scope:string;amount:number|string;expense_date:string;description?:string}>;payments:Array<{id:number;amount:number|string;payment_date:string;account:string;description?:string}>};
+export function getCardActivity(token:string,id:number){return request<CardActivityResponse>(`/api/cards/${id}/activity`,token);}
