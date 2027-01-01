@@ -218,8 +218,38 @@ def dashboard(user=Depends(current_user)):
 def list_vehicles(user=Depends(current_user)):
     with db() as conn:
         return conn.execute("""SELECT id,plate,brand,model,trim,model_year,transmission,color,fuel_type,
-            purchase_price,sale_price,listing_price,purchase_date,sale_date,status,buyer_info,notes
+            purchase_price,sale_price,listing_price,purchase_date,sale_date,status,buyer_info,notes,is_published
             FROM vehicles ORDER BY id DESC""").fetchall()
+
+@app.patch("/api/vehicles/{vehicle_id}/publish")
+def set_vehicle_publication(vehicle_id: int, body: dict = Body(...), user=Depends(manager_only)):
+    publish = bool(body.get("is_published", False))
+    with db() as conn:
+        row = conn.execute("SELECT id,plate,status FROM vehicles WHERE id=%s", (vehicle_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Araç bulunamadı.")
+        if publish and row["status"] != "Stokta":
+            raise HTTPException(400, "Yalnızca stokta olan araçlar yayınlanabilir.")
+        conn.execute("UPDATE vehicles SET is_published=%s WHERE id=%s", (publish, vehicle_id))
+        conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
+            (user["username"], "Araç internet sitesi yayın durumu değişti",
+             psycopg.types.json.Jsonb({"vehicle_id": vehicle_id, "plate": row["plate"], "is_published": publish})))
+    return {"ok": True, "is_published": publish}
+
+@app.get("/api/public/vehicles")
+def public_vehicle_list():
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT id,brand,model,trim,model_year,transmission,color,fuel_type,listing_price,notes
+            FROM vehicles WHERE is_published=TRUE AND status='Stokta'
+            ORDER BY created_at DESC,id DESC
+        """).fetchall()
+        for row in rows:
+            row["photos"] = conn.execute("""
+                SELECT slot,storage_path,mime_type FROM vehicle_photos WHERE vehicle_id=%s
+                ORDER BY CASE slot WHEN 'portrait' THEN 0 ELSE 1 END,slot
+            """, (row["id"],)).fetchall()
+    return rows
 
 @app.get("/api/vehicles/{vehicle_id}")
 def get_vehicle_detail(vehicle_id: int, user=Depends(current_user)):
@@ -910,6 +940,7 @@ def sync_pull(after_id: int = 0, limit: int = 250, user=Depends(current_user)):
 @app.on_event("startup")
 def init_extended_sync_schema():
     with db() as conn:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS is_published BOOLEAN NOT NULL DEFAULT FALSE")
         conn.execute("""CREATE TABLE IF NOT EXISTS vehicle_photos(
             id BIGSERIAL PRIMARY KEY, sync_id TEXT UNIQUE, vehicle_id BIGINT NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
             slot TEXT NOT NULL, storage_path TEXT, mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
