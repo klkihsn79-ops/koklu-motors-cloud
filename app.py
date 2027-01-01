@@ -296,6 +296,36 @@ def add_expense(body: ExpenseBody, user=Depends(current_user)):
                 {"expense_id": row["id"], "vehicle_id": body.vehicle_id, "amount": body.amount, "payer": payer})))
     return {"ok": True, "id": row["id"], "partner_credit_created": payer != "ŞİRKET"}
 
+@app.delete("/api/expenses/{expense_id}")
+def delete_expense(expense_id: int, user=Depends(manager_only)):
+    with db() as conn:
+        expense = conn.execute(
+            "SELECT id, expense_type, amount, payer, vehicle_id FROM expenses WHERE id=%s FOR UPDATE",
+            (expense_id,)
+        ).fetchone()
+        if not expense:
+            raise HTTPException(404, "Masraf kaydı bulunamadı.")
+
+        # Remove the linked partner current-account credit in the same transaction.
+        # This prevents a deleted expense from remaining as a partner receivable.
+        conn.execute(
+            "DELETE FROM partner_transactions WHERE source_expense_id=%s",
+            (expense_id,)
+        )
+        conn.execute("DELETE FROM expenses WHERE id=%s", (expense_id,))
+        conn.execute(
+            "INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
+            (user["username"], "Masraf sildi", psycopg.types.json.Jsonb({
+                "expense_id": expense_id,
+                "expense_type": expense["expense_type"],
+                "amount": float(expense["amount"]),
+                "payer": expense["payer"],
+                "vehicle_id": expense["vehicle_id"]
+            }))
+        )
+    return {"ok": True, "id": expense_id}
+
+
 @app.get("/api/audit")
 def audit(user=Depends(manager_only)):
     with db() as conn:
