@@ -43,3 +43,10 @@ export function addCardPayment(token:string,id:number,body:Record<string,unknown
 export function getVehicleDetail(token:string,id:number){return request<{vehicle:Record<string,any>;expenses:Array<Record<string,any>>;expense_total?:number}>(`/api/vehicles/${id}`,token);}
 export function getVehicleProfile(token:string,id:number){return request<Record<string,any>>(`/api/vehicles/${id}/profile`,token);}
 export function saveVehicleProfileApi(token:string,id:number,body:Record<string,unknown>){return request<{ok:boolean}>(`/api/vehicles/${id}/profile`,token,{method:"PUT",body:JSON.stringify(body)});}
+
+export type InsuranceRecord={id:number;vehicle_id:number;plate:string;start_date:string;end_date:string;amount:number|string;payer:string};
+export type InspectionRecord={id:number;vehicle_id:number;plate:string;inspection_date:string;next_due_date:string;amount:number|string;payer:string;notes?:string};
+export function getInsurance(token:string){return request<InsuranceRecord[]>("/api/insurance",token);}
+export function createInsurance(token:string,body:Record<string,unknown>){return request<{ok:boolean;id:number}>("/api/insurance",token,{method:"POST",body:JSON.stringify(body)});}
+export function getInspections(token:string){return request<InspectionRecord[]>("/api/inspections",token);}
+export function createInspection(token:string,body:Record<string,unknown>){return request<{ok:boolean;id:number}>("/api/inspections",token,{method:"POST",body:JSON.stringify(body)});}
