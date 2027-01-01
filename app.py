@@ -310,11 +310,16 @@ def add_expense(body: ExpenseBody, user=Depends(current_user)):
             (str(uuid4()),sync_id,psycopg.types.json.Jsonb(sync_payload),user["username"]))
         partner = payer if payer in {"IHSAN", "ERKAN", "AKAY"} else None
         if partner:
+            partner_sync_id=str(uuid4())
+            partner_description=f"Araç masrafı: {body.expense_type} (Masraf #{row['id']})"
             conn.execute("""INSERT INTO partner_transactions
-                (partner_username,amount,description,transaction_date,source_expense_id,direction)
-                VALUES (%s,%s,%s,%s,%s,'Ortak masraf ödedi')""",
-                (partner, body.amount, f"Araç masrafı: {body.expense_type} (Masraf #{row['id']})",
-                 body.expense_date, row["id"]))
+                (sync_id,partner_username,partner,amount,description,transaction_date,source_expense_id,direction,account,source_type)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,'Ortak masraf ödedi','Kasa','expense')""",
+                (partner_sync_id,partner,partner,body.amount,partner_description,body.expense_date,row["id"]))
+            partner_payload={"partner_username":partner,"partner":partner,"direction":"Ortak masraf ödedi",
+                "amount":body.amount,"account":"Kasa","txn_date":body.expense_date,"description":partner_description}
+            conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'partner_transactions','upsert',%s,%s,%s)",
+                (str(uuid4()),partner_sync_id,psycopg.types.json.Jsonb(partner_payload),user["username"]))
         conn.execute("INSERT INTO audit_log(username,action,detail) VALUES (%s,%s,%s)",
             (user["username"], "Masraf ekledi", psycopg.types.json.Jsonb(
                 {"expense_id": row["id"], "vehicle_id": body.vehicle_id, "amount": body.amount, "payer": payer})))
@@ -332,10 +337,12 @@ def delete_expense(expense_id: int, user=Depends(manager_only)):
 
         # Remove the linked partner current-account credit in the same transaction.
         # This prevents a deleted expense from remaining as a partner receivable.
-        conn.execute(
-            "DELETE FROM partner_transactions WHERE source_expense_id=%s",
-            (expense_id,)
-        )
+        linked_partner = conn.execute("SELECT sync_id FROM partner_transactions WHERE source_expense_id=%s",(expense_id,)).fetchall()
+        conn.execute("DELETE FROM partner_transactions WHERE source_expense_id=%s",(expense_id,))
+        for linked in linked_partner:
+            if linked["sync_id"]:
+                conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'partner_transactions','delete',%s,%s,%s)",
+                    (str(uuid4()),linked["sync_id"],psycopg.types.json.Jsonb({}),user["username"]))
         conn.execute("DELETE FROM expenses WHERE id=%s", (expense_id,))
         if expense["sync_id"]:
             conn.execute("INSERT INTO sync_events(event_id,entity,operation,sync_id,payload,username) VALUES (%s,'expenses','delete',%s,%s,%s)",
